@@ -186,6 +186,7 @@
       + '#tlrfHost .tlrf-ok{color:var(--ok-700,#1d6b3f);font-weight:600;font-size:13px}'
       + '#tlrfHost .tlrf-dev{background:#fff7e6;border:1px solid #f3d38a;border-radius:8px;padding:8px 10px;font-size:12.5px;margin-top:6px}'
       + '#tlrfHost .tlrf-warn{background:#fff4f2;border:1px solid #f1c3bb;border-radius:8px;padding:10px 12px;font-size:13px;margin:0 0 12px}'
+      + '#tlrfHost .tlrf-warn a{color:#2a4bc0;font-weight:700;text-decoration:underline}'
       + '#tlrfHost .tlrf-check{display:inline-block;margin-left:6px;background:#fff4dc;color:#8a5a00;border:1px solid #f1d28a;border-radius:99px;padding:0 8px;font-size:11px;font-weight:600}'
       + '#tlrfHost .tlrf-sugg{display:inline-block;margin-left:6px;background:#eef6ff;color:#1b5fa8;border:1px dashed #8bb8e8;border-radius:99px;padding:0 8px;font-size:11px;font-weight:600;cursor:pointer}'
       + '#tlrfHost .tlrf-ai input,#tlrfHost .tlrf-ai select,#tlrfHost .tlrf-ai .tlrf-tags{border-color:#7cc7a0!important;background:#f3fbf6}'
@@ -234,7 +235,7 @@
     var warn = dup
       ? '<div class="tlrf-warn" role="alert">An account with this email already exists. '
         + '<a href="#/login/candidate">Login</a> or <a href="#/forgot-password">Forgot Password</a>.</div>'
-      : ((exists.phone || S.err.dupPhone) ? '<div class="tlrf-warn" role="alert">An account with this mobile number already exists. <a href="#/login/candidate">Login</a> or <a href="#/forgot-password">Forgot Password</a>.</div>' : '');
+      : ((exists.phone || S.err.dupPhone) ? '<div class="tlrf-warn" role="alert">An account with this mobile number already exists. Please <a href="#/login/candidate">log in with your mobile number</a> (not the new email). <a href="#/forgot-password">Forgot Password</a></div>' : '');
     var emailBox = '<div class="review-field' + wrapCls('email') + '"><label for="tlrfEmail">Email Address *' + tags('email') + '</label>'
       + '<div class="tlrf-row"><input id="tlrfEmail" data-f="email" type="email" autocomplete="email" placeholder="you@example.com" value="' + h(v.email) + '"' + (verified ? ' readonly' : '') + '>'
       + (verified ? '<span class="tlrf-ok">✓ Verified</span> <button type="button" class="btn btn-ghost btn-sm" data-tlrf="changeemail">Change</button>'
@@ -687,6 +688,11 @@
       if (dt.highestEducation || dt.qualification) S.err.qualification = dt.highestEducation || dt.qualification;
       S.msg = apiMessage(er);
       paint();
+      /* a taken email or number: bring the message with the way in (Login) into view, not only the line by the button */
+      if (S.err.dupEmail || S.err.dupPhone) {
+        var warnBox = document.querySelector('.tlrf-warn');
+        if (warnBox && warnBox.scrollIntoView) warnBox.scrollIntoView({ block: 'center' });
+      }
     });
   }
 
