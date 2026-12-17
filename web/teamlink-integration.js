@@ -6636,14 +6636,55 @@
 
   /* ---- the list ---------------------------------------------------- */
 
+  /* Joined this month, from TeamLink's ATS (the same credit rule as the ATS reports). */
+  function joinedOf(x) {
+    var j = TL.staff.joined;
+    if (!j) return null;
+    var mail = String(x.email || '').trim().toLowerCase();
+    var name = String(x.name || '').trim().toLowerCase();
+    return j.people.filter(function (p) {
+      return (p.emails || []).indexOf(mail) >= 0
+        || (!(p.emails || []).length && String(p.recruiter || '').trim().toLowerCase() === name);
+    }).length;
+  }
+
+  function joinedPaint() {
+    var box = document.getElementById('tlJoinedBox');
+    if (!box) return;
+    var j = TL.staff.joined;
+    if (!j) { box.innerHTML = '<span style="color:var(--text-soft)">' + esc(TL.staff.joinedError || 'Loading joinings…') + '</span>'; return; }
+    var rows = j.people.map(function (p, i) {
+      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(p.candidate) + '</b></td><td>' + esc(p.job) + '</td><td>' + esc(p.client)
+        + '</td><td>' + esc(String(p.joiningDate || '').split('-').reverse().join('-')) + '</td><td>' + esc(p.recruiter || '—') + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<details' + (TL.staff.joinedOpen ? ' open' : '') + ' ontoggle="TL.staff.joinedOpen=this.open">'
+      + '<summary style="cursor:pointer;font-size:15px"><b>' + j.total + '</b> joined in ' + esc(j.label)
+      + ' <span style="color:var(--text-soft);font-size:12px">(click to see who)</span></summary>'
+      + (rows ? '<div class="tbl-wrap" style="margin-top:10px;max-height:340px;overflow:auto"><table class="data"><thead><tr><th>#</th><th>Candidate</th>'
+          + '<th>Job</th><th>Client</th><th>Joining date</th><th>Recruiter</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        : '<div class="empty-note">Nobody has joined yet this month.</div>')
+      + '</details>';
+  }
+
+  function joinedLoad() {
+    return api.get('/teamlink/joined-month').then(function (r) {
+      TL.staff.joined = r && r.people ? r : null;
+      TL.staff.joinedError = '';
+    }, function () {
+      TL.staff.joinedError = 'Joinings could not be read from TeamLink just now.';
+    }).then(function () { joinedPaint(); staffPaint(); });
+  }
+
   TL.staff.refresh = function () {
+    joinedPaint();
+    joinedLoad();
     return api.get('/staff/recruiters').then(function (r) {
       TL.staff.list = r.recruiters || [];
       staffPaint();
       return TL.staff.list;
     }).catch(function (err) {
       var host = document.getElementById('tlStaffBody');
-      if (host) host.innerHTML = '<tr><td colspan="9"><div class="empty-note">' +
+      if (host) host.innerHTML = '<tr><td colspan="16"><div class="empty-note">' +
         esc(err.message || 'The recruiters could not be loaded.') + '</div></td></tr>';
     });
   };
@@ -6665,7 +6706,7 @@
     var rows = staffVisible();
 
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="9"><div class="empty-note">' +
+      body.innerHTML = '<tr><td colspan="16"><div class="empty-note">' +
         (TL.staff.list.length ? 'No recruiter matches those filters.'
           : 'No recruiters yet. Use + Add Recruiter to create the first one.') +
         '</div></td></tr>';
@@ -6687,6 +6728,7 @@
             + esc(x.designation || '') + (x.team ? ' · ' + esc(x.team) : '') + '</div></td>'
           + '<td>' + x.assignedRequirements + '</td>'
           + '<td><b>' + x.totalCandidates + '</b></td>'
+          + '<td data-tl-joined><b>' + (joinedOf(x) === null ? '…' : joinedOf(x)) + '</b></td>'
           + counts
           + '<td><span class="badge ' + (live ? 'badge-ok' : 'badge-neutral') + '">'
             + (x.loginStatus === 'none' ? 'No login' : live ? 'Active' : 'Inactive')
@@ -6983,10 +7025,11 @@
           + '<option value="active">Active</option>'
           + '<option value="inactive">Inactive</option></select>'
       + '</div>'
+      + '<div class="panel-body" id="tlJoinedBox"></div>'
       + '<div class="panel-body pad0"><div class="tbl-wrap"><table class="data">'
         + '<thead><tr><th>Recruiter</th><th>Employee ID</th><th>Department</th>'
-        + '<th>Reqs</th><th>Candidates</th>' + head + '<th>Login</th><th>Actions</th></tr></thead>'
-        + '<tbody id="tlStaffBody"><tr><td colspan="9">'
+        + '<th>Reqs</th><th>Candidates</th><th title="From the ATS, this month">Joined this month</th>' + head + '<th>Login</th><th>Actions</th></tr></thead>'
+        + '<tbody id="tlStaffBody"><tr><td colspan="16">'
         + '<div class="empty-note">Loading…</div></td></tr></tbody>'
       + '</table></div></div></div>';
   }

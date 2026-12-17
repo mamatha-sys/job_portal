@@ -1236,7 +1236,20 @@ DATA.whatsappTemplates = [
 ];
 
 /* helper lookups */
-const byId = (arr,id)=>arr.find(x=>x.id===id);
+/* Large lists (17,000 candidates) are looked up through an index: a plain find() per row froze the admin screens.
+   Every hit is checked against the list itself, so a changed or re-ordered list is re-indexed, never answered from stale. */
+const ID_INDEX = new WeakMap();
+const byId = (arr,id)=>{
+  if(arr.length<200) return arr.find(x=>x.id===id);
+  let at = ID_INDEX.get(arr);
+  const i = at && at.get(id);
+  if(i!==undefined && arr[i] && arr[i].id===id) return arr[i];
+  const j = arr.findIndex(x=>x.id===id);
+  if(j<0) return undefined;
+  at = new Map(); for(let k=0;k<arr.length;k++){ const x=arr[k]; if(x && !at.has(x.id)) at.set(x.id,k); }
+  ID_INDEX.set(arr,at);
+  return arr[j];
+};
 DATA.jobById = id=>byId(DATA.jobs,id);
 DATA.companyById = id=>byId(DATA.companies,id);
 DATA.candidateById = id=>byId(DATA.candidates,id);
@@ -6126,7 +6139,8 @@ function skillFrequency(){
   return Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,8);
 }
 function pageAdminDash(section){
-  const allApps = DATA.companies.flatMap(co=>allApplicationsForCompany(co.id));
+  // Built only for the Applications section: it walks every candidate and application, which froze the other admin pages.
+  const allApps = section==='applications' ? DATA.companies.flatMap(co=>allApplicationsForCompany(co.id)) : [];
   let content='';
 
   if(section==='users'){
@@ -6159,11 +6173,9 @@ function pageAdminDash(section){
   }
 
   else if(section==='recruiters'){
-    content = `
-    <div class="panel"><div class="panel-head"><h2>Recruiters</h2></div><div class="panel-body pad0"><div class="tbl-wrap"><table class="data">
-      <thead><tr><th>Recruiter</th><th>Company</th><th>Open roles</th><th>Candidates handled</th></tr></thead>
-      <tbody>${DATA.recruiters.map(r=>`<tr><td><div class="cell-person"><div class="avatar">${esc(r.initials)}</div><div><b>${esc(r.name)}</b><span>${esc(r.title)}</span></div></div></td><td>${esc(DATA.companyById(r.companyId).name)}</td><td>${DATA.jobsFor(r.companyId).length}</td><td>${DATA.candidatesForCompany(r.companyId).length}</td></tr>`).join('')}</tbody>
-    </table></div></div></div>`;
+    // The real table (Recruiter Management) is filled in by teamlink-integration.js. No count is done here: counting
+    // every candidate once per recruiter froze the browser ("Page Unresponsive").
+    content = `<div class="panel"><div class="panel-body"><div class="empty-note">Loading…</div></div></div>`;
   }
 
   else if(section==='clients'){
