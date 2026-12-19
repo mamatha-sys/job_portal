@@ -24,6 +24,8 @@ import { inviteCandidates } from '../notify/invite.js';
 import { matchCandidate } from '../ai/match.js';
 import { toJob, toCandidate } from '../shapes.js';
 
+// the first cells of a row that was not saved, kept so the person can still be found (2026-12-19)
+const rawCells = (row) => (Array.isArray(row) ? row.slice(0, 12).map((v) => String(v == null ? '' : v).slice(0, 80)) : []);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 1 },
@@ -581,7 +583,7 @@ export default function spreadsheetRoutes() {
 
           const interest = interestOf(statusCols.map((i) => String(row[i] == null ? '' : row[i])).join(' \n '));
           const badName = notAName(name);
-          if (badName) { skipped.push({ line, name: name || undefined, reason: badName }); continue; }
+          if (badName) { skipped.push({ line, name: name || undefined, reason: badName, raw: rawCells(row) }); continue; }
           if (!email && !phone) {
             /*
              * WHICH of the four things went wrong, not "no contact".
@@ -604,7 +606,7 @@ export default function spreadsheetRoutes() {
             } else {
               reason = `no email, and the phone ${phoneRead.reason}`;
             }
-            skipped.push({ line, name, reason });
+            skipped.push({ line, name, reason, raw: rawCells(row) });
             continue;
           }
 
@@ -945,15 +947,16 @@ export default function spreadsheetRoutes() {
             await c.query(
               `insert into candidate_imports
                  (id, filename, format, total_rows, created_count, merged_count,
-                  skipped_count, column_map, imported_by, recruiter_id)
-               values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)`,
+                  skipped_count, column_map, imported_by, recruiter_id, skipped_rows)
+               values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb)`,
               [importId, (req.file && req.file.originalname) || null, format,
                rows.length, imported.length, updated.length, skipped.length,
                JSON.stringify(Object.entries(map).reduce((o, [f, i]) => {
                  o[headerCells[i] || `Column ${i + 1}`] = f; return o;
                }, {})),
                req.session.userId || null,
-               req.session.role === 'recruiter' ? req.session.profileId : null]);
+               req.session.role === 'recruiter' ? req.session.profileId : null,
+               JSON.stringify(skipped.slice(0, 5000))]);
 
             if (imported.length) {
               await c.query(
