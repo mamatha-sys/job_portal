@@ -12491,6 +12491,15 @@ a.rec-nav-link{text-decoration:none}
     const mineList=DATA.candidates.filter(c=>mineIds[c.id]);
     const immediate=mineList.filter(c=>/immediate/i.test(String(c.noticePeriod||''))).length;
     const fresh=Object.keys(freshIds).length;
+    /* EVERYONE WHO CAME IN (founder 2026-12-21): Total / New count the whole portal - Naukri / Shine mail, file imports, the ATS and
+       registrations too - from GET /api/teamlink/home-counts (kept 60 s on the server); the page repaints when it arrives. */
+    const hc=window.__rhHomeCounts;
+    if((!hc||Date.now()-hc.at>60000)&&!window.__rhHomeCountsBusy&&window.TL&&TL.api){
+      window.__rhHomeCountsBusy=true;
+      TL.api.get('/teamlink/home-counts').then(r=>{ window.__rhHomeCounts={at:Date.now(),d:r}; },()=>{ window.__rhHomeCounts={at:Date.now(),d:null}; })
+        .then(()=>{ window.__rhHomeCountsBusy=false; if(/\/recruiter\/home/.test(location.hash)&&typeof render==='function') render(); });
+    }
+    const hd=hc&&hc.d;
     let recents=[]; try{ recents=JSON.parse(localStorage.getItem('teamlink_recent_candidate_searches')||'[]').slice(0,5); }catch(e){}
     const today=new Date().toISOString().slice(0,10);
     const upcoming=(DATA.interviews||[]).filter(iv=>{ const j=DATA.jobById(iv.jobId); return j&&j.companyId===rec.companyId&&String(iv.date||'')>=today; }).slice(0,5);
@@ -12505,11 +12514,15 @@ a.rec-nav-link{text-decoration:none}
       ${(function(){
         /* only the candidates who applied to this recruiter's job posts */
         const n=Object.keys(mineIds).length;
+        if(hd) return `<div class="stat-tile rh-tile" onclick="navigate('/recruiter/find-candidates')">
+          <div class="lbl">Total Candidates</div><div class="val tabular">${hd.total}</div>
+          <div class="foot"><b>${n}</b> applied to your posts · <b>${hd.registered}</b> registered · <b>${hd.imported}</b> imported</div></div>`;
         return `<div class="stat-tile rh-tile" onclick="navigate('/recruiter/applications')">
           <div class="lbl">Total Candidates</div><div class="val tabular">${n}</div>
           <div class="foot">applied to your job posts</div></div>`;
       })()}
-      ${statTile('New Candidates (7d)',fresh)}
+      ${hd?`<div class="stat-tile rh-tile" onclick="navigate('/recruiter/find-candidates')"><div class="lbl">New Candidates (7d)</div><div class="val tabular">${Math.max(hd.new7,fresh)}</div>
+          <div class="foot"><b>${hd.new7Registered}</b> registered · <b>${hd.new7Imported}</b> Naukri / Shine / imports · <b>${hd.new7Ats}</b> from ATS · <b>${fresh}</b> applied</div></div>`:statTile('New Candidates (7d)',fresh)}
       ${statTile('Shortlisted',n('shortlisted'))}
       ${statTile('Open Jobs',openJobs)}
     </div>
