@@ -12514,15 +12514,20 @@ a.rec-nav-link{text-decoration:none}
       ${(function(){
         /* only the candidates who applied to this recruiter's job posts */
         const n=Object.keys(mineIds).length;
+        if(hd&&hd.mine) return `<div class="stat-tile rh-tile" onclick="navigate('/recruiter/candidates')">
+          <div class="lbl">Total Candidates</div><div class="val tabular">${hd.mine.total}</div>
+          <div class="foot"><b>${hd.mine.imported}</b> imported (files, Naukri / Shine) · <b>${hd.mine.applied}</b> applied to your posts · portal total <b>${hd.total}</b></div></div>`;
         if(hd) return `<div class="stat-tile rh-tile" onclick="navigate('/recruiter/find-candidates')">
           <div class="lbl">Total Candidates</div><div class="val tabular">${hd.total}</div>
-          <div class="foot"><b>${n}</b> applied to your posts · <b>${hd.registered}</b> registered · <b>${hd.imported}</b> imported</div></div>`;
+          <div class="foot"><b>${hd.registered}</b> registered · <b>${hd.imported}</b> imported</div></div>`;
         return `<div class="stat-tile rh-tile" onclick="navigate('/recruiter/applications')">
           <div class="lbl">Total Candidates</div><div class="val tabular">${n}</div>
           <div class="foot">applied to your job posts</div></div>`;
       })()}
-      ${hd?`<div class="stat-tile rh-tile" onclick="navigate('/recruiter/find-candidates')"><div class="lbl">New Candidates (7d)</div><div class="val tabular">${Math.max(hd.new7,fresh)}</div>
-          <div class="foot"><b>${hd.new7Registered}</b> registered · <b>${hd.new7Imported}</b> Naukri / Shine / imports · <b>${hd.new7Ats}</b> from ATS · <b>${fresh}</b> applied</div></div>`:statTile('New Candidates (7d)',fresh)}
+      ${hd?(hd.mine?`<div class="stat-tile rh-tile" onclick="navigate('/recruiter/candidates')"><div class="lbl">New Candidates (7d)</div><div class="val tabular">${Math.max(hd.mine.new7,fresh)}</div>
+          <div class="foot">yours · portal-wide <b>${hd.new7}</b> (${hd.new7Registered} registered · ${hd.new7Imported} imports · ${hd.new7Ats} ATS)</div></div>`
+        :`<div class="stat-tile rh-tile" onclick="navigate('/recruiter/find-candidates')"><div class="lbl">New Candidates (7d)</div><div class="val tabular">${hd.new7}</div>
+          <div class="foot"><b>${hd.new7Registered}</b> registered · <b>${hd.new7Imported}</b> Naukri / Shine / imports · <b>${hd.new7Ats}</b> from ATS</div></div>`):statTile('New Candidates (7d)',fresh)}
       ${statTile('Shortlisted',n('shortlisted'))}
       ${statTile('Open Jobs',openJobs)}
     </div>
