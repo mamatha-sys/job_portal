@@ -61,7 +61,11 @@ export default function bootstrapRoutes() {
       const jobs        = await c.query(`select *, ${JOB_RECORD_COLS} from jobs_with_counts
         ${staff ? '' : `where ${teamlinkOnly()} or id in (select job_id from applications)`}
         order by published_at desc nulls last, id`);
-      const candidates  = await c.query(`select * from candidates order by id`);
+      /* 0173: a BDE's page loads only their team's candidates */
+      const candidates  = session && session.role === 'recruiter'
+        ? await c.query(`select * from candidates
+            where (select not bde_is_limited($1)) or id in (select bde_visible_ids($1)) order by id`, [session.profileId])
+        : await c.query(`select * from candidates order by id`);
       /* 0133: for a candidate, whether each AI interview is still open (and why not) - the job may be one
          they can no longer read, so the page cannot work this out itself */
       const applications= session && session.role === 'candidate'

@@ -12531,6 +12531,9 @@ a.rec-nav-link{text-decoration:none}
       ${statTile('Shortlisted',n('shortlisted'))}
       ${statTile('Open Jobs',openJobs)}
     </div>
+    ${hd&&hd.departments?`<div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
+      ${['Education','Medical','Manufacturing'].map(d=>`<div class="stat-tile rh-tile" onclick="navigate('/recruiter/candidates')"><div class="lbl">${d} data</div><div class="val tabular">${hd.departments[d]||0}</div></div>`).join('')}
+    </div>`:''}
     <div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
       ${statTile('Published / Draft',published+' / '+drafts)}
       ${statTile('Immediate Joiners',immediate)}
@@ -29379,7 +29382,7 @@ table.data td .tl-af b{white-space:normal}
 
   function anyFilter(){
     var s = st();
-    return !!(s.q||s.skills||s.college||s.location||s.noticePeriod||s.exp||s.status||s.jobId||s.contacted
+    return !!(s.q||s.skills||s.college||s.location||s.noticePeriod||s.exp||s.status||s.poolDept||s.jobId||s.contacted
       ||s.applied||s.stage||s.resumeScore||s.overallScore||s.ats||s.addedFrom||s.appliedFrom);
   }
 
@@ -29435,6 +29438,7 @@ table.data td .tl-af b{white-space:normal}
       if(b[1]) p.push('expMax='+b[1]);
     }
     if(s.status) p.push('poolStatus='+encodeURIComponent(s.status));
+    if(s.poolDept) p.push('poolDept='+encodeURIComponent(s.poolDept));
     /* 0153. The Talent Pool is the candidates an IMPORT brought in (files and Naukri / Shine mails). Everybody else,
        applied or not, is in Find Candidates. */
     p.push('imported=true');
@@ -29795,6 +29799,7 @@ table.data td .tl-af b{white-space:normal}
           [['','Any'],['Immediate','Immediate'],['15 Days or less','15 days or less'],
            ['1 Month','1 month'],['2 Months','2 months'],['3 Months','3 months'],
            ['Serving Notice Period','Serving notice']]))
+      + fld('poolDept','Department','', sel('poolDept', s.poolDept||'', [['','Any'],['Education','Education'],['Medical','Medical'],['Manufacturing','Manufacturing']]))
       + fld('status','Status','', sel('status', s.status,
           [['','Any'],['sourced','Sourced'],['ai_contacted','AI Contacted'],
            ['interested','Interested'],['not_interested','Not Interested'],
@@ -30217,7 +30222,8 @@ table.data td .tl-af b{white-space:normal}
   window.iwRead = function(mapping){
     var w = iw();
     if(!w.file) return;
-    if(!w.jobId){ w.error = 'Choose the job role this list is for.'; iwPaint(); return; }
+    if(!w.jobId && !tlBde()){ w.error = 'Choose the job role this list is for.'; iwPaint(); return; }
+    if(tlBde() && !w.poolDept){ w.error = 'Choose Education, Medical or Manufacturing for this list.'; iwPaint(); return; }
     w.busy = true; w.error=''; iwPaint();
 
     var fd = new FormData();
@@ -30581,6 +30587,24 @@ table.data td .tl-af b{white-space:normal}
     if(hits.length === 1 && (w.jobIds||[]).indexOf(hits[0].id) < 0){ w.jobText = ''; window.iwJobChoose(hits[0].id); iwJobFocus(); }
   };
   /* Type to search, tap to choose, as many roles as the list is for. */
+  /* 0173: is this login a BDE? Asked once; the wizard repaints when the answer arrives. */
+  window.tlBde = function(){
+    if(window.__tlBde===undefined && window.TL && TL.api){
+      window.__tlBde = false;
+      TL.api.get('/teamlink/home-counts').then(function(r){ window.__tlBde = !!(r && r.bde); if(window.__tlBde){ try{ iwPaint(); }catch(e){} } }, function(){ window.__tlBde = undefined; });
+    }
+    return !!window.__tlBde;
+  };
+  window.iwDept = function(v){ var w = iw(); w.poolDept = v; w.error = ''; iwPaint(); };
+  function iwDeptPicker(w){
+    var bde = tlBde();
+    return '<div style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
+      + '<div style="font-size:12.5px;font-weight:700">Department of this list '+(bde?'<span style="font-weight:800;color:#b42318">* required</span>':'(optional)')+'</div>'
+      + '<select id="iwDeptSel" onchange="iwDept(this.value)" style="margin-top:6px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px">'
+      + [['','Choose…'],['Education','Education'],['Medical','Medical'],['Manufacturing','Manufacturing']].map(function(o){
+          return '<option value="'+o[0]+'"'+(String(w.poolDept||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
+      + '</select></div>';
+  }
   function iwJobPicker(w, onUpload){
     iwJobsLoad(w);
     iwJobSync(w);
@@ -30590,8 +30614,8 @@ table.data td .tl-af b{white-space:normal}
       return '<span style="display:inline-flex;align-items:center;gap:6px;background:#e8f7ef;color:#1c7c4a;border-radius:14px;padding:3px 6px 3px 10px;font-size:12.5px;font-weight:600;margin:0 6px 6px 0">'
         + E(j ? j.title : id) + '<a href="#" title="Remove" onclick="event.preventDefault();iwJobToggle(\''+E(id)+'\')" style="text-decoration:none;color:#1c7c4a;font-size:15px;line-height:1">&times;</a></span>';
     }).join('');
-    return '<div style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
-      + '<div style="font-size:12.5px;font-weight:700">Job role(s) this list is for <span style="font-weight:800;color:#b42318">* required</span></div>'
+    return iwDeptPicker(w) + '<div style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
+      + '<div style="font-size:12.5px;font-weight:700">Job role(s) this list is for '+(tlBde()?'(optional)':'<span style="font-weight:800;color:#b42318">* required</span>')+'</div>'
       + '<div style="font-size:12px;color:var(--text-soft);margin:3px 0 8px">'
       +   'Choose one or several. Any job role can be chosen, not only the ones assigned to you. If the file has a status column (interested / not interested): the <b>interested</b> go to every chosen role and the ATS, '
       +   'the <b>not interested</b> stay in the Talent Pool and are noted as not interested in <b>each chosen role</b>. Nobody is sent a login or any message.</div>'
@@ -30602,7 +30626,7 @@ table.data td .tl-af b{white-space:normal}
       + '<div id="iwJobSug">'+iwJobSuggest(w)+'</div>'
       + ((w.jobIds||[]).length ? '<div style="font-size:12px;margin-top:6px;color:#1c7c4a"><b>'+(w.jobIds||[]).length+'</b> job role'+((w.jobIds||[]).length===1?'':'s')+' chosen '
           + '<a href="#" onclick="event.preventDefault();iwJob(\'\')">clear all</a></div>'
-        : (w.file ? '<div style="font-size:12px;margin-top:6px;font-weight:700;color:#b42318">Choose at least one job role to continue.</div>' : ''))
+        : (w.file && !tlBde() ? '<div style="font-size:12px;margin-top:6px;font-weight:700;color:#b42318">Choose at least one job role to continue.</div>' : ''))
       + '</div>';
   }
 
@@ -30638,7 +30662,8 @@ table.data td .tl-af b{white-space:normal}
   /** Do it for real. */
   window.iwCommit = function(){
     var w = iw();
-    if(!w.jobId){ w.error = 'Choose the job role this list is for before importing.'; iwPaint(); return; }
+    if(!w.jobId && !tlBde()){ w.error = 'Choose the job role this list is for before importing.'; iwPaint(); return; }
+    if(tlBde() && !w.poolDept){ w.error = 'Choose Education, Medical or Manufacturing for this list.'; iwPaint(); return; }
     w.busy = true; w.error=''; iwPaint();
 
     var cells = (w.result||{}).headerCells || [];
@@ -30658,6 +30683,7 @@ table.data td .tl-af b{white-space:normal}
     if(skip.length) fd.append('skip', JSON.stringify(skip));
     if(w.invite) fd.append('invite', 'true');
     if(w.jobIds && w.jobIds.length) fd.append('jobIds', JSON.stringify(w.jobIds));
+    if(w.poolDept) fd.append('poolDepartment', w.poolDept);
 
     var headers = {};
     try{
@@ -30792,6 +30818,7 @@ table.data td .tl-af b{white-space:normal}
       if(b[1]) p.push('expMax=' + b[1]);
     }
     if(s.status) p.push('poolStatus=' + encodeURIComponent(s.status));
+    if(s.poolDept) p.push('poolDept=' + encodeURIComponent(s.poolDept));
     p.push('imported=true');          /* the export is of the Talent Pool, which is the imported candidates (0153) */
     if(s.jobId) p.push('jobId=' + encodeURIComponent(s.jobId));
     if(s.addedFrom) p.push('addedFrom='+s.addedFrom, 'addedTo='+(s.addedTo||s.addedFrom));

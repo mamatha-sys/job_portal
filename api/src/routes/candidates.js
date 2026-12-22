@@ -548,6 +548,15 @@ export default function candidateRoutes() {
           push(`availability_status not in ('not_looking', 'placed')`);
         }
 
+        /* 0173: the department the list was imported for, and a BDE's own team only */
+        if (['Education', 'Medical', 'Manufacturing'].includes(String(q.poolDept || ''))) {
+          params.push(String(q.poolDept));
+          push(`candidates.pool_department = $${params.length}`);
+        }
+        if (req.session.role === 'recruiter') {
+          params.push(req.session.profileId);
+          push(`((select not bde_is_limited($${params.length})) or candidates.id in (select bde_visible_ids($${params.length})))`);
+        }
         const clause = where.length ? `where ${where.join(' and ')}` : '';
 
         // Keys match the UI's "Sort by" control. An unknown value falls back
@@ -732,6 +741,9 @@ export default function candidateRoutes() {
     const out = await withUser(req.session, async (c) => {
       const { rows } = await c.query(`select * from candidates where id=$1`, [req.params.id]);
       if (!rows.length) return null;
+      /* 0173: a BDE opens only their team's candidates */
+      if (req.session.role === 'recruiter' && !(await c.query(
+        'select (not bde_is_limited($1)) or $2 in (select bde_visible_ids($1)) as ok', [req.session.profileId, req.params.id])).rows[0].ok) return null;
       const apps = await c.query(`select * from applications where candidate_id=$1`, [req.params.id]);
       /* The repeatable sections of the manual entry form (migration
          0057). Write-only data is lost data: what a recruiter typed into

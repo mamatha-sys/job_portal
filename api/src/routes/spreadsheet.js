@@ -512,6 +512,8 @@ export default function spreadsheetRoutes() {
         .filter((i) => i >= 0);
       // The job roles this list is being imported FOR (one or several): interested people are put on each of them (and so reach the ATS);
       // nobody is contacted. ANY TeamLink job role may be chosen, not only the ones assigned to this recruiter: importing is sourcing for a role.
+      /* 0173: which department the list is for (a BDE must say; anyone may) */
+      const poolDepartment = ['Education', 'Medical', 'Manufacturing'].includes(String(req.body?.poolDepartment || '')) ? String(req.body.poolDepartment) : null;
       let jobIds = [];
       try {
         const raw = req.body?.jobIds;
@@ -947,8 +949,8 @@ export default function spreadsheetRoutes() {
             await c.query(
               `insert into candidate_imports
                  (id, filename, format, total_rows, created_count, merged_count,
-                  skipped_count, column_map, imported_by, recruiter_id, skipped_rows)
-               values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb)`,
+                  skipped_count, column_map, imported_by, recruiter_id, skipped_rows, pool_department)
+               values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12)`,
               [importId, (req.file && req.file.originalname) || null, format,
                rows.length, imported.length, updated.length, skipped.length,
                JSON.stringify(Object.entries(map).reduce((o, [f, i]) => {
@@ -956,13 +958,18 @@ export default function spreadsheetRoutes() {
                }, {})),
                req.session.userId || null,
                req.session.role === 'recruiter' ? req.session.profileId : null,
-               JSON.stringify(skipped.slice(0, 5000))]);
+               JSON.stringify(skipped.slice(0, 5000)), poolDepartment]);
 
             if (imported.length) {
               await c.query(
                 `update candidates set import_id = $1, sourced_at = now()
                   where id = any($2)`,
                 [importId, imported.map((x) => x.id)]);
+            }
+            /* 0173: the department goes on everyone the list brought (new and already known) */
+            if (poolDepartment) {
+              await c.query('update candidates set pool_department = $1 where id = any($2)',
+                [poolDepartment, [...imported.map((x) => x.id), ...merges.map((m) => m.candidateId)]]);
             }
 
             for (const m of merges) {
