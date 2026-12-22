@@ -5401,6 +5401,7 @@ function pageRecruiterDash(section, params){
       + '\nSome applications appear in more than one task.';
 
     content = `
+    ${typeof tlTeamPanel==='function'?tlTeamPanel(DATA.recruiterById(STATE.session.id)||{id:''}):''}
     <div class="stat-row stat-row-5">
       ${statTile('Applications needing action', k.applicationsNeedingAction, '', '',
         { unit:'unique applications', tip:kpiTip })}
@@ -12469,6 +12470,23 @@ a.rec-nav-link{text-decoration:none}
   };
 
   /* ------------ Home dashboard (all live TeamLink data) ------------ */
+  /* who imported / sent to ATS / got joined (0173): me, or my team when I lead one. Loaded once a minute; the page repaints. */
+  window.tlTeamPanel=function(rec){
+    const ti=window.__rhTeam;
+    if((!ti||ti.me!==rec.id||Date.now()-ti.at>60000)&&!window.__rhTeamBusy&&window.TL&&TL.api){
+      window.__rhTeamBusy=true;
+      TL.api.get('/teamlink/team-imports').then(r=>{ window.__rhTeam={at:Date.now(),me:rec.id,d:r||{}}; },()=>{ window.__rhTeam={at:Date.now(),me:rec.id,d:{}}; })
+        .then(()=>{ window.__rhTeamBusy=false; if(/\/recruiter\/(home|copilot)|\/recruiter\/?$/.test(location.hash)&&typeof render==='function') render(); });
+    }
+    const d=(ti&&ti.me===rec.id&&ti.d)||{}, team=d.people||[];
+    if(!team.length) return '';
+    const names=(d.joined&&d.joined.people)||[];
+    return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Recruiters' data</h2><div class="desc">Imported, sent to ATS and joined${d.joined?' in '+esc(d.joined.label||''):''}, by person</div></div></div>
+      <div class="panel-body"><div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Position</th><th>Department</th><th>Files</th><th>Rows</th><th>New</th><th>Already there</th><th>Skipped</th><th>Shine mail</th><th>Naukri mail</th><th>Sent to ATS</th><th>Joined</th></tr></thead>
+      <tbody>${team.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.position||'—')}</td><td>${esc(p.department||'—')}</td><td>${p.files}</td><td>${p.rows}</td><td>${p.created}</td><td>${p.merged}</td><td>${p.skipped}</td><td>${p.shine}</td><td>${p.naukri}</td><td>${p.sent}</td><td>${p.joined===null?'—':p.joined}</td></tr>`).join('')}</tbody></table></div>
+      ${names.length?`<details style="margin-top:10px"><summary style="cursor:pointer"><b>${names.length}</b> joined — see who</summary><div class="tbl-wrap"><table class="data"><thead><tr><th>Candidate</th><th>Job</th><th>Client</th><th>Joining date</th><th>Recruiter</th></tr></thead><tbody>${names.map(j=>`<tr><td><b>${esc(j.candidate||'')}</b></td><td>${esc(j.job||'')}</td><td>${esc(j.client||'')}</td><td>${esc(String(j.joiningDate||'').split('-').reverse().join('-'))}</td><td>${esc(j.recruiter||'—')}</td></tr>`).join('')}</tbody></table></div></details>`:''}
+      </div></div>`;
+  };
   function pageRecruiterHome(rec){
     const co=DATA.companyById(rec.companyId);
     const apps=allApplicationsForCompany(rec.companyId);
@@ -12500,14 +12518,6 @@ a.rec-nav-link{text-decoration:none}
         .then(()=>{ window.__rhHomeCountsBusy=false; if(/\/recruiter\/home/.test(location.hash)&&typeof render==='function') render(); });
     }
     const hd=hc&&hc.d;
-    /* who imported how much (0173): me, or my team when I lead one */
-    const ti=window.__rhTeam;
-    if((!ti||ti.me!==rec.id||Date.now()-ti.at>60000)&&!window.__rhTeamBusy&&window.TL&&TL.api){
-      window.__rhTeamBusy=true;
-      TL.api.get('/teamlink/team-imports').then(r=>{ window.__rhTeam={at:Date.now(),me:rec.id,people:(r&&r.people)||[]}; },()=>{ window.__rhTeam={at:Date.now(),me:rec.id,people:[]}; })
-        .then(()=>{ window.__rhTeamBusy=false; if(/\/recruiter\/home/.test(location.hash)&&typeof render==='function') render(); });
-    }
-    const team=ti&&ti.me===rec.id?ti.people:[];
     let recents=[]; try{ recents=JSON.parse(localStorage.getItem('teamlink_recent_candidate_searches')||'[]').slice(0,5); }catch(e){}
     const today=new Date().toISOString().slice(0,10);
     const upcoming=(DATA.interviews||[]).filter(iv=>{ const j=DATA.jobById(iv.jobId); return j&&j.companyId===rec.companyId&&String(iv.date||'')>=today; }).slice(0,5);
@@ -12547,9 +12557,7 @@ a.rec-nav-link{text-decoration:none}
       ${statTile('Immediate Joiners',immediate)}
       ${statTile('Pending Actions',pendingScreen+shortNoIv+issues.length)}
     </div>
-    ${team.length?`<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Imported data</h2><div class="desc">Files and Naukri / Shine mail, by person</div></div></div>
-      <div class="panel-body"><div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Position</th><th>Department</th><th>Files</th><th>Rows</th><th>New</th><th>Already there</th><th>Skipped</th><th>Shine mail</th><th>Naukri mail</th></tr></thead>
-      <tbody>${team.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.position||'—')}</td><td>${esc(p.department||'—')}</td><td>${p.files}</td><td>${p.rows}</td><td>${p.created}</td><td>${p.merged}</td><td>${p.skipped}</td><td>${p.shine}</td><td>${p.naukri}</td></tr>`).join('')}</tbody></table></div></div></div>`:''}
+    ${tlTeamPanel(rec)}
     <div class="home-grid">
       <div class="panel"><div class="panel-head"><div><h2>Recent Searches</h2><div class="desc">Click to run again</div></div><button class="btn btn-ghost btn-sm" onclick="navigate('/recruiter/smart-search')">Manage</button></div>
         <div class="panel-body"><ul class="home-list">${recents.map(q=>`<li><button class="ss-link" onclick="navigate('/recruiter/find-candidates');setTimeout(()=>fcApplyRecentSearch('${esc(String(q).replace(/'/g,"\\'"))}'),150)">${esc(q)}</button></li>`).join('')||'<li><span class="sub">No searches yet — run one from Find Candidates.</span></li>'}</ul></div></div>
@@ -30233,7 +30241,6 @@ table.data td .tl-af b{white-space:normal}
   window.iwRead = function(mapping){
     var w = iw();
     if(!w.file) return;
-    if(!w.jobId && !tlBde()){ w.error = 'Choose the job role this list is for.'; iwPaint(); return; }
     if(tlBde() && !w.poolDept){ w.error = 'Choose Education, Medical or Manufacturing for this list.'; iwPaint(); return; }
     w.busy = true; w.error=''; iwPaint();
 
@@ -30617,6 +30624,7 @@ table.data td .tl-af b{white-space:normal}
       + '</select></div>';
   }
   function iwJobPicker(w, onUpload){
+    return iwDeptPicker(w);   /* founder 2026-12-22: no job role in the import */
     iwJobsLoad(w);
     iwJobSync(w);
     var jobs = w.jobsList || [];
@@ -30650,20 +30658,7 @@ table.data td .tl-af b{white-space:normal}
     var jobs = (window.DATA && DATA.jobs ? DATA.jobs : []).filter(function(j){
       return String(j.id).indexOf('tl_') === 0 && j.status !== 'closed' && j.status !== 'draft' && !j.archived;
     });
-    return '<div style="margin-top:15px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
-      + '<div style="font-size:12.5px;font-weight:700">Send interested candidates to the ATS</div>'
-      + '<div style="font-size:12px;color:var(--text-soft);margin:3px 0 8px">'
-      +   (n ? '<b>'+n+'</b> row'+(n===1?'':'s')+' in this file say <b>interested</b> (status columns; "not interested" is not counted). '
-         : 'No row in this file says interested. ')
-      +   (nn ? '<b>'+nn+'</b> say <b>not interested</b>. ' : '')
-      +   'Choose the job role this list is for: only the interested ones are added to that job and appear in the ATS. '
-      +   'The not interested stay in the Talent Pool and are noted as not interested in THAT role: later, in the Talent Pool, set Status to Not Interested and pick the job under Linked job to see them. '
-      +   'Nobody is sent a login or any message.</div>'
-      + ((n || nn) && !w.jobId ? '<div style="font-size:12.5px;font-weight:700;color:#b42318;background:#fdecec;border-radius:8px;padding:8px 10px;margin-bottom:8px">'
-          + 'Choose the job role first. Without it the system cannot know which role these answers are for: nobody is sent to the ATS and '
-          + 'no "not interested" is noted for any role.</div>' : '')
-      + iwJobPicker(w).replace('margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px', 'margin-top:4px')
-      + '</div>';
+    return '';   /* no job role in the import: candidates go to the ATS with Send to ATS */
   }
   window.iwView = function(id){
     fcrCloseModal();
@@ -30673,7 +30668,6 @@ table.data td .tl-af b{white-space:normal}
   /** Do it for real. */
   window.iwCommit = function(){
     var w = iw();
-    if(!w.jobId && !tlBde()){ w.error = 'Choose the job role this list is for before importing.'; iwPaint(); return; }
     if(tlBde() && !w.poolDept){ w.error = 'Choose Education, Medical or Manufacturing for this list.'; iwPaint(); return; }
     w.busy = true; w.error=''; iwPaint();
 

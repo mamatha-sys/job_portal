@@ -11,6 +11,8 @@
 alter table candidates add column if not exists pool_department text;
 -- the HRMS seat(s) the recruiter holds (MED-1, BDE-EDU-2), sent by TeamLink; shown in the team's import table
 alter table recruiters add column if not exists position_code text;
+-- the team lead of the recruiter's HRMS seat (the seat it reports to), sent by TeamLink: a TL sees these recruiters' work
+alter table recruiters add column if not exists tl_email text;
 alter table candidate_imports add column if not exists pool_department text;
 create index if not exists candidates_pool_department_idx on candidates (pool_department) where pool_department is not null;
 
@@ -40,3 +42,17 @@ begin
     grant execute on function bde_is_limited(text), bde_visible_ids(text) to app_api;
   end if;
 end $$;
+
+create or replace function app_recruiter_in_scope(p_recruiter_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app_is_admin()
+      or (p_recruiter_id is not null and app_role() = 'recruiter' and (
+            p_recruiter_id = app_recruiter_id()
+            or exists (select 1 from recruiter_assignment_history h
+                        where h.ended_at is null
+                          and h.recruiter_id = p_recruiter_id
+                          and h.tl_id = app_recruiter_id()
+                          and app_is_tl())
+            or exists (select 1 from recruiters me join recruiters r on lower(r.tl_email) = lower(me.email)
+                        where me.id = app_recruiter_id() and r.id = p_recruiter_id)))
+$$;
