@@ -12558,6 +12558,8 @@ a.rec-nav-link{text-decoration:none}
       ${statTile('Pending Actions',pendingScreen+shortNoIv+issues.length)}
     </div>
     ${tlTeamPanel(rec)}
+    ${hd&&hd.recent&&hd.recent.length?`<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Recent registrations</h2><div class="desc">Chatbot added <b>${hd.chatbot.total}</b> candidates, ${hd.chatbot.new7} in the last 7 days</div></div></div>
+      <div class="panel-body"><div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Location</th><th>Came by</th><th>When</th></tr></thead><tbody>${hd.recent.map(x=>`<tr><td><b>${esc(x.name||'')}</b></td><td>${esc(x.location||'—')}</td><td>${esc(x.how)}</td><td>${esc(new Date(x.at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}</td></tr>`).join('')}</tbody></table></div></div></div>`:''}
     <div class="home-grid">
       <div class="panel"><div class="panel-head"><div><h2>Recent Searches</h2><div class="desc">Click to run again</div></div><button class="btn btn-ghost btn-sm" onclick="navigate('/recruiter/smart-search')">Manage</button></div>
         <div class="panel-body"><ul class="home-list">${recents.map(q=>`<li><button class="ss-link" onclick="navigate('/recruiter/find-candidates');setTimeout(()=>fcApplyRecentSearch('${esc(String(q).replace(/'/g,"\\'"))}'),150)">${esc(q)}</button></li>`).join('')||'<li><span class="sub">No searches yet — run one from Find Candidates.</span></li>'}</ul></div></div>
