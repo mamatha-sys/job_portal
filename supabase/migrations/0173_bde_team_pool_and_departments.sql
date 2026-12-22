@@ -9,6 +9,8 @@
 -- Applied by the list, detail and page-load queries (not a row rule: an import must still see every candidate to find duplicates).
 -- ---------------------------------------------------------------------
 alter table candidates add column if not exists pool_department text;
+-- the HRMS seat(s) the recruiter holds (MED-1, BDE-EDU-2), sent by TeamLink; shown in the team's import table
+alter table recruiters add column if not exists position_code text;
 alter table candidate_imports add column if not exists pool_department text;
 create index if not exists candidates_pool_department_idx on candidates (pool_department) where pool_department is not null;
 

@@ -12500,6 +12500,14 @@ a.rec-nav-link{text-decoration:none}
         .then(()=>{ window.__rhHomeCountsBusy=false; if(/\/recruiter\/home/.test(location.hash)&&typeof render==='function') render(); });
     }
     const hd=hc&&hc.d;
+    /* who imported how much (0173): me, or my team when I lead one */
+    const ti=window.__rhTeam;
+    if((!ti||ti.me!==rec.id||Date.now()-ti.at>60000)&&!window.__rhTeamBusy&&window.TL&&TL.api){
+      window.__rhTeamBusy=true;
+      TL.api.get('/teamlink/team-imports').then(r=>{ window.__rhTeam={at:Date.now(),me:rec.id,people:(r&&r.people)||[]}; },()=>{ window.__rhTeam={at:Date.now(),me:rec.id,people:[]}; })
+        .then(()=>{ window.__rhTeamBusy=false; if(/\/recruiter\/home/.test(location.hash)&&typeof render==='function') render(); });
+    }
+    const team=ti&&ti.me===rec.id?ti.people:[];
     let recents=[]; try{ recents=JSON.parse(localStorage.getItem('teamlink_recent_candidate_searches')||'[]').slice(0,5); }catch(e){}
     const today=new Date().toISOString().slice(0,10);
     const upcoming=(DATA.interviews||[]).filter(iv=>{ const j=DATA.jobById(iv.jobId); return j&&j.companyId===rec.companyId&&String(iv.date||'')>=today; }).slice(0,5);
@@ -12539,6 +12547,9 @@ a.rec-nav-link{text-decoration:none}
       ${statTile('Immediate Joiners',immediate)}
       ${statTile('Pending Actions',pendingScreen+shortNoIv+issues.length)}
     </div>
+    ${team.length?`<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Imported data</h2><div class="desc">Files and Naukri / Shine mail, by person</div></div></div>
+      <div class="panel-body"><div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Position</th><th>Department</th><th>Files</th><th>Rows</th><th>New</th><th>Already there</th><th>Skipped</th><th>Shine mail</th><th>Naukri mail</th></tr></thead>
+      <tbody>${team.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.position||'—')}</td><td>${esc(p.department||'—')}</td><td>${p.files}</td><td>${p.rows}</td><td>${p.created}</td><td>${p.merged}</td><td>${p.skipped}</td><td>${p.shine}</td><td>${p.naukri}</td></tr>`).join('')}</tbody></table></div></div></div>`:''}
     <div class="home-grid">
       <div class="panel"><div class="panel-head"><div><h2>Recent Searches</h2><div class="desc">Click to run again</div></div><button class="btn btn-ghost btn-sm" onclick="navigate('/recruiter/smart-search')">Manage</button></div>
         <div class="panel-body"><ul class="home-list">${recents.map(q=>`<li><button class="ss-link" onclick="navigate('/recruiter/find-candidates');setTimeout(()=>fcApplyRecentSearch('${esc(String(q).replace(/'/g,"\\'"))}'),150)">${esc(q)}</button></li>`).join('')||'<li><span class="sub">No searches yet — run one from Find Candidates.</span></li>'}</ul></div></div>
