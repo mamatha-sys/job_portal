@@ -5593,6 +5593,7 @@ function pageRecruiterDash(section, params){
         <div class="avatar" style="width:60px;height:60px;font-size:20px;flex-shrink:0">${esc(initials(c.name))}</div>
         <div style="flex:1;min-width:220px">
           <h2 style="margin-bottom:2px">${esc(c.name)}</h2>
+          <button class="btn btn-ghost btn-sm" style="margin:4px 0" onclick="tlChat('${c.id}')">💬 WhatsApp chat</button>
           ${c.title?`<div style="color:var(--text-soft);font-size:13px">${esc(c.title)} at ${esc(c.currentCompany||'—')}</div>`:''}
           <div style="font-size:12.5px;color:var(--text-soft);margin-top:4px">${esc(c.location)} · ${esc(c.exp)} experience${c.noticePeriod?` · Notice: ${esc(c.noticePeriod)}`:''}${c.expectedCtc?` · Expected: ₹${esc(String(c.expectedCtc))} LPA`:''}</div>
           <div style="font-size:12.5px;margin-top:4px">✉️ ${esc(c.email)} · 📞 ${esc(c.phone||'—')}</div>
@@ -29948,6 +29949,7 @@ table.data td .tl-af b{white-space:normal}
               +   '<button class="btn btn-primary btn-sm" onclick="tpCall(\''+Q(c.id)+'\')">AI Call</button>'
               +   '<button class="btn btn-ghost btn-sm" onclick="navigate(\'/recruiter/candidate-profile?id='+Q(c.id)+'\')">View</button>'
               +   '<button class="btn btn-ghost btn-sm" onclick="tpEdit(\''+Q(c.id)+'\')">Edit</button>'
+              +   '<button class="btn btn-ghost btn-sm" onclick="tlChat(\''+Q(c.id)+'\')">💬 Chat</button>'
               +   (c.resumeFile
                     ? '<button class="btn btn-ghost btn-sm" title="'+E(c.resumeFile)+'" onclick="tpResume(\''+Q(c.id)+'\')">Resume</button>'
                     : '<button class="btn btn-ghost btn-sm" disabled title="No resume on file">No resume</button>')
@@ -30856,6 +30858,24 @@ table.data td .tl-af b{white-space:normal}
     try{ var m = document.cookie.match(/(?:^|;\s*)tl_csrf=([^;]+)/); if(m) h['x-csrf-token'] = decodeURIComponent(m[1]); }catch(e){}
     return h;
   }
+
+  /* The candidate's WhatsApp chat with TeamLink (Omni-channel assistant and ATS), read-only. */
+  window.tlChat = function(id){
+    TL.api.get('/teamlink/candidate-chat?id='+encodeURIComponent(id)).then(function(r){
+      var msgs = (r && r.messages) || [];
+      var bubbles = msgs.map(function(m){
+        var when = new Date(m.at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+        return '<div style="display:flex;justify-content:'+(m.inbound?'flex-start':'flex-end')+';margin:6px 0">'
+          + '<div style="max-width:80%;padding:8px 11px;border-radius:10px;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:'+(m.inbound?'#fff':'#e7f8ee')+'">'
+          + E(m.text||'(attachment)')
+          + '<div style="font-size:11px;color:var(--text-soft);margin-top:4px">'+E([m.inbound?'Candidate':m.by, when, /fail/i.test(m.status)?'not delivered':''].filter(Boolean).join(' · '))+'</div></div></div>';
+      }).join('');
+      fcrModal('<div class="fcr-jd-head"><h3>WhatsApp chat · '+E(r.name||'')+'</h3><button class="fcr-jd-x" onclick="fcrCloseModal()">✕</button></div>'
+        + '<div id="tlChatBody" style="max-height:60vh;overflow-y:auto;background:var(--bg-soft,#f4f6f8);border-radius:10px;padding:10px">'
+        + (bubbles || '<div class="empty-note">'+E(r.note||'No WhatsApp messages with this candidate yet.')+'</div>')+'</div>');
+      var box = document.getElementById('tlChatBody'); if(box) box.scrollTop = box.scrollHeight;
+    }, function(e){ tpToastMsg((e && e.message) || 'The chat could not be read.', '⚠️'); });
+  };
 
   window.tpEdit = function(id){
     TL.api.get('/candidates/'+encodeURIComponent(id)).then(function(r){
