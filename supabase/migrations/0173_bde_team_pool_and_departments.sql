@@ -56,3 +56,25 @@ language sql stable security definer set search_path = public as $$
             or exists (select 1 from recruiters me join recruiters r on lower(r.tl_email) = lower(me.email)
                         where me.id = app_recruiter_id() and r.id = p_recruiter_id)))
 $$;
+
+-- Everyone a recruiter's list held is in the Talent Pool (founder 2026-12-22: "job role select chesi import chesaru, past data kanipinchaledu"):
+-- also the people who were already in the portal when the file came (merged duplicates) and those a list noted for a job role. Before, only
+-- the newly created ones carried the import mark.
+create index if not exists candidate_merge_logs_candidate_idx on candidate_merge_logs (candidate_id);
+create index if not exists candidate_job_interest_candidate_idx on candidate_job_interest (candidate_id);
+create or replace function candidate_is_imported(p_id text)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+           select 1 from candidates c
+            where c.id = p_id
+              and (c.import_id is not null
+                   or c.source_details = 'TeamLink ATS'
+                   or c.source is null
+                   or c.source not in ('Direct Registration', 'TeamLink Website', 'Career Site',
+                                       'Walk-in Application', 'Talent Community Signup', 'Manual Entry')))
+      or exists (select 1 from candidate_merge_logs g where g.candidate_id = p_id and g.import_id is not null)
+      or exists (select 1 from candidate_job_interest i where i.candidate_id = p_id and i.import_id is not null)
+      or exists (select 1 from email_messages m where m.candidate_id = p_id)
+      or exists (select 1 from applications a where a.candidate_id = p_id and a.import_method = 'recruiter_email');
+$$;
