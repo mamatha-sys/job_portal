@@ -5543,7 +5543,7 @@ function pageRecruiterDash(section, params){
               out.push(`<button class="btn btn-sm btn-danger-ghost" onclick="rejectApplicationStage('${a.id}')">Rejected</button>`);
             }
             return out.join('');
-          })()}${['shortlisted','interview_scheduled','selected','offer_extended','rejected'].includes(a.stage)?`<button class="btn btn-primary btn-sm" onclick="sendStatusEmail('${a.id}')">Notify Candidate</button><button class="btn btn-ghost btn-sm" ${c.phone?`onclick="openStatusWhatsApp('${a.id}')"`:'disabled title="No mobile number is available for this candidate"'}>Open WhatsApp</button>`:''}<button class="btn btn-ghost btn-sm" onclick="navigate('/recruiter/candidate-profile?id=${c.id}')">View</button></td></tr>`; }).join('')}
+          })()}${['shortlisted','interview_scheduled','selected','offer_extended','rejected'].includes(a.stage)?`<button class="btn btn-primary btn-sm" onclick="sendStatusEmail('${a.id}')">Notify Candidate</button><button class="btn btn-ghost btn-sm" ${c.phone?`onclick="openStatusWhatsApp('${a.id}')"`:'disabled title="No mobile number is available for this candidate"'}>Open WhatsApp</button>`:''}<button class="btn btn-ghost btn-sm" onclick="tlChat('${c.id}')">💬 Chat</button><button class="btn btn-ghost btn-sm" onclick="navigate('/recruiter/candidate-profile?id=${c.id}')">View</button></td></tr>`; }).join('')}
       </tbody></table></div></div></div>`;
   }
 
@@ -30868,9 +30868,10 @@ table.data td .tl-af b{white-space:normal}
         return '<div style="display:flex;justify-content:'+(m.inbound?'flex-start':'flex-end')+';margin:6px 0">'
           + '<div style="max-width:80%;padding:8px 11px;border-radius:10px;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:'+(m.inbound?'#fff':'#e7f8ee')+'">'
           + E(m.text||'(attachment)')
-          + '<div style="font-size:11px;color:var(--text-soft);margin-top:4px">'+E([m.inbound?'Candidate':m.by, when, /fail/i.test(m.status)?'not delivered':''].filter(Boolean).join(' · '))+'</div></div></div>';
+          + '<div style="font-size:11px;color:var(--text-soft);margin-top:4px">'+E([m.inbound?'Candidate':m.by, when, m.via, /fail/i.test(m.status)?'not delivered':''].filter(Boolean).join(' · '))+'</div></div></div>';
       }).join('');
       fcrModal('<div class="fcr-jd-head"><h3>WhatsApp chat · '+E(r.name||'')+'</h3><button class="fcr-jd-x" onclick="fcrCloseModal()">✕</button></div>'
+        + (msgs.length && r.note ? '<div style="font-size:12px;color:var(--text-soft);margin-bottom:6px">'+E(r.note)+'</div>' : '')
         + '<div id="tlChatBody" style="max-height:60vh;overflow-y:auto;background:var(--bg-soft,#f4f6f8);border-radius:10px;padding:10px">'
         + (bubbles || '<div class="empty-note">'+E(r.note||'No WhatsApp messages with this candidate yet.')+'</div>')+'</div>');
       var box = document.getElementById('tlChatBody'); if(box) box.scrollTop = box.scrollHeight;
