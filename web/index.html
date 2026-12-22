@@ -29802,7 +29802,7 @@ table.data td .tl-af b{white-space:normal}
       + '</div><div class="row">'
       /* A STABLE id, so tpPaint can put the cursor back after a rebuild.
          Without one there is nothing to identify the new element by. */
-      + fld('q','Search','wide','<input id="tpf_q" value="'+E(s.q)+'" placeholder="Name, phone, email, company, college…" '
+      + fld('q','Search','wide','<input id="tpf_q" value="'+E(s.q)+'" placeholder="Skill, role, resume words, name, phone…" title="All words must match. Use &quot;quotes&quot; for a phrase, -word to leave out, OR for either one." '
           + 'autocomplete="off" oninput="tpSet(\'q\',this.value,true)">')
       + fld('skills','Skills','','<input id="tpf_skills" value="'+E(s.skills)+'" placeholder="e.g. Java, Spring" '
           + 'autocomplete="off" oninput="tpSet(\'skills\',this.value,true)">')
@@ -29921,7 +29921,9 @@ table.data td .tl-af b{white-space:normal}
               + '<td><input type="checkbox" '+(s.picked[c.id]?'checked':'')
               +   ' onchange="tpPick(\''+Q(c.id)+'\',this.checked)"></td>'
               + '<td class="who"><b>'+E(c.name||'—')+'</b>'
-              +   (c.title?'<span>'+E(c.title)+'</span>':'')+'</td>'
+              +   (c.title?'<span>'+E(c.title)+'</span>':'')
+              /* the line of the resume that matched, when the row itself does not show why */
+              +   (c.resumeMatch?'<div class="tp-why" style="max-width:260px;white-space:normal;font-size:11.5px;color:var(--text-soft);margin-top:3px">📄 '+E(c.resumeMatch)+'</div>':'')+'</td>'
               + '<td>'+(c.phone?E(c.phone):'<span class="mut">—</span>')+'</td>'
               + '<td>'+(c.email?E(c.email):'<span class="mut">—</span>')+'</td>'
               + '<td><div class="sk">'+(sk.length

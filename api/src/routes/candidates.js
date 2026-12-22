@@ -9,6 +9,7 @@
  * The filter names match the controls already on the Find Candidates
  * screen, so the existing form can post straight here.
  */
+import { parseKeywords, keywordSql, resumeSnippet } from '../search/keyword.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { withUser } from '../db.js';
@@ -140,45 +141,38 @@ export default function candidateRoutes() {
         const where = [], params = [];
         const push = (frag) => where.push(frag);
 
-        if (q.q) {
-          params.push(`%${String(q.q).trim()}%`);
-          const i = params.length;
-
+        /* the search box: words, "phrases", -without, OR (src/search/keyword.js). Staff search the resume text too. */
+        const deep = STAFF_ROLES.includes(req.session.role);
+        const boxText = String(q.q || '').trim();
+        let parsed = null, scores = null;
+        if (boxText) {
           /*
-           * A PHONE NUMBER IS A SEARCH TERM.
-           *
-           * It was not one: typing a candidate's own mobile number
-           * returned nothing at all, because the number is stored as it
-           * was written - "+91 98450 11111", "09845011111" - and a plain
-           * `ilike '%9845011111%'` matches none of those spellings.
-           *
-           * That was already awkward; it became a real hole when a
-           * candidate could be added with a phone and no email, because
-           * then the number is the ONLY thing besides their name that
-           * identifies them, and a recruiter with a number in front of
-           * them could not find the person it belongs to.
-           *
-           * Compared on the last ten digits, which is how the duplicate
-           * check and the outbound allowlist already compare telephones,
-           * so all three agree on what "the same number" means.
+           * A PHONE NUMBER IS A SEARCH TERM. It is stored as it was written - "+91 98450 11111", "09845011111" -
+           * so it is compared on digits, on the last ten, the same as the duplicate check and the outbound allowlist.
            */
-          const digits = String(q.q).replace(/\D/g, '');
-          let phoneFrag = '';
-          if (digits.length >= 6) {
+          const digits = boxText.replace(/\D/g, '');
+          if (digits.length >= 6 && /^[\d\s()+.-]+$/.test(boxText)) {
             params.push(`%${digits.slice(-10)}%`);
             const p = params.length;
-            phoneFrag = `
-                 or regexp_replace(coalesce(phone, ''),     '\\D', '', 'g') ilike $${p}
-                 or regexp_replace(coalesce(alt_phone, ''), '\\D', '', 'g') ilike $${p}`;
+            push(`(regexp_replace(coalesce(phone, ''),     '\\D', '', 'g') ilike $${p}
+                 or regexp_replace(coalesce(alt_phone, ''), '\\D', '', 'g') ilike $${p})`);
+          } else {
+            parsed = parseKeywords(boxText);
+            /*
+             * THE TEXT IS SEARCHED ONCE. The count, the source chips and the page each scan the candidates again, and
+             * reading every resume three times over held the portal's one database connection for ten seconds. So the
+             * words are matched first, and everything below works from the ids that matched.
+             */
+            const kwParams = [];
+            const kw = keywordSql(parsed, kwParams, { deep });
+            if (kw.where.length) {
+              const hits = (await c.query(
+                `select id, ${kw.score || 0} as s from candidates where ${kw.where.join(' and ')}`, kwParams)).rows;
+              params.push(hits.map((x) => x.id));
+              push(`candidates.id = any($${params.length}::text[])`);
+              if (kw.score) scores = Object.fromEntries(hits.filter((x) => x.s > 0).map((x) => [x.id, x.s]));
+            }
           }
-
-          push(`(name ilike $${i} or title ilike $${i} or current_company ilike $${i}
-                 or education ilike $${i} or summary ilike $${i} or email ilike $${i}
-                 or alt_email ilike $${i}
-                 /* the college / university and degree of every education row (a resume import writes rows, not the one-line column) */
-                 or exists (select 1 from candidate_education ce where ce.candidate_id = candidates.id
-                             and (ce.institution ilike $${i} or ce.qualification ilike $${i} or ce.specialization ilike $${i}))
-                 ${phoneFrag})`);
         }
         if (skills.length) {
           /*
@@ -215,12 +209,12 @@ export default function candidateRoutes() {
             .replace(/[.^$*+?()[\]{}|\\/-]/g, '\\$&');
           params.push(skills.map((t) => `(^|[^[:alnum:]])${rx(t)}($|[^[:alnum:]])`));
           const i = params.length;
-          push(`exists (
+          push(`(exists (
                   select 1 from unnest(
                     coalesce(skills, '{}'::text[]) || coalesce(technical_skills, '{}'::text[])
                   ) as s
                   where s ~* any($${i}::text[])
-                )`);
+                )${STAFF_ROLES.includes(req.session.role) ? ` or coalesce(resume_text, '') ~* any($${i}::text[])` : ''})`);
         }
         if (placeNames.length) {
           params.push(placeNames);
@@ -582,6 +576,8 @@ export default function candidateRoutes() {
            looking first - confirmed actively looking, open to offers,
            unknown, not confirmed, not looking - then the order it had. */
         const byRelevance = staffCaller && (!q.sort || q.sort === 'Relevance');
+        /* with something typed in the box, Relevance is best match first */
+        const bestFirst = scores && (!q.sort || q.sort === 'Relevance');
         const order = (byRelevance ? 'availability_rank(availability_status, availability_stale_at), ' : '')
           + (sortable[q.sort] || 'name asc') + ', id';
 
@@ -599,10 +595,16 @@ export default function candidateRoutes() {
           sourceCounts = sc.rows.map((x) => ({ source: x.source, n: x.n }));
         }
 
+        /* added only now: the counts above have no use for the scores */
+        let ranked = '';
+        if (bestFirst) {
+          params.push(JSON.stringify(scores));
+          ranked = `coalesce(($${params.length}::jsonb ->> candidates.id)::int, 0) desc, `;
+        }
         params.push(limit, offset);
         const rows = await c.query(
           `select *, app_candidate_editable(candidates.id) as _editable from candidates ${clause}
-           order by ${order} limit $${params.length - 1} offset $${params.length}`, params);
+           order by ${ranked}${order} limit $${params.length - 1} offset $${params.length}`, params);
 
         // the pipeline position for just this page of candidates
         const ids = rows.rows.map((x) => x.id);
@@ -624,7 +626,7 @@ export default function candidateRoutes() {
           : { rows: [] };
         const overall = new Map(ov.rows.map((x) => [x.candidate_id, Number(x.s)]));
 
-        return { total: total.rows[0].n, rows: rows.rows, apps: apps.rows, overall, sourceCounts };
+        return { total: total.rows[0].n, rows: rows.rows, apps: apps.rows, overall, sourceCounts, parsed: deep ? parsed : null };
       });
 
       /* Find Candidates is recruiter/admin/client only at the route
@@ -637,6 +639,7 @@ export default function candidateRoutes() {
         const c = toCandidate(x, { staff: true });
         const shaped = staffView ? { ...forViewer(c, !!x._editable), availabilityStatus: availabilityOf(x) } : c;
         if (forJobSet) shaped.appliedForJob = forJobSet.has(x.id);
+        if (out.parsed) { const why = resumeSnippet(x, out.parsed); if (why) shaped.resumeMatch = why; }
         if (out.overall.has(x.id)) shaped.overallScore = out.overall.get(x.id);
         return shaped;
       });
