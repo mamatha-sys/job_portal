@@ -155,7 +155,7 @@
       });
       var label = period === 'month' ? a.toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
         : a.toLocaleString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }) + (period === 'week' ? ' – ' + b.toLocaleString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : '');
-      out.push([label].concat(COLS.map(function (c) { return data.ats || ['chatbot', 'omniReg', 'interviews', 'joined'].indexOf(c[0]) < 0 ? (sum[c[0]] || 0) : null; })));
+      out.push([label].concat(COLS.map(function (c) { return (data.ats || ['chatbot', 'omniReg', 'interviews', 'joined'].indexOf(c[0]) < 0) && !(data.scope === 'department' && (c[0] === 'chatbot' || c[0] === 'omniReg')) ? (sum[c[0]] || 0) : null; })));
     }
     return out;
   }
@@ -167,10 +167,12 @@
     if (!h || !data) return;
     var t = data.totals, a = data.ats, iv = a && a.interviews, f = a && a.funnel;
     var pct = function (x, y) { return y ? Math.round((x / y) * 1000) / 10 + '%' : ''; };
-    var note = (data.scope === 'bde' ? 'BDE department candidates.' : 'Whole company. The recruiter table is ' + (data.scope === 'all' ? 'everyone.' : 'your team.'))
+    var dept = data.scope === 'department';
+    var note = (data.scope === 'bde' ? 'BDE department candidates.'
+      : dept ? (data.department ? data.department + ' department only.' : 'Your team only.') : 'Whole company. The recruiter table is everyone.')
       + ' Counted ' + new Date(data.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
       + (!a && data.scope !== 'bde' ? ' · TeamLink did not answer: interested, chatbot and interview figures are missing. Press Refresh.' : '')
-      + (a && data.filtered ? ' · Interested, form and chatbot figures follow the dates only; interviews and joinings follow the dates, recruiter and department. Job figures are not filtered.' : '');
+      + (a && data.filtered && !dept ? ' · Interested, form and chatbot figures follow the dates only; interviews and joinings follow the dates, recruiter and department. Job figures are not filtered.' : '');
     var teamTable = '<table class="data"><thead><tr>' + TEAM.map(function (c) { return '<th>' + E(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>'
       + teamRows().map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td>' + (i < 3 ? E(c) : N(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
     var btn = function (k, label) { return '<button class="btn btn-sm ' + (period === k ? 'btn-primary' : 'btn-ghost') + '" data-do="' + k + '">' + label + '</button> '; };
@@ -178,9 +180,9 @@
     h.innerHTML = head(note) + filterBar()
       + grid([tile('Total candidates', t.total, N(t.new7) + ' new in 7 days'), tile('Active candidates', t.active, 'not "not looking" or placed'),
         tile('Registered on the portal', t.registered), tile('Shine', t.shine), tile('Naukri', t.naukri), tile('Other sources', data.others)])
-      + (a ? grid([tile('Interested on WhatsApp', i0.total, a.interested ? 'Omni-channel ' + N(i0.omni) + ' · Green Start ' + N(i0.greenStart) : 'not counted per recruiter'),
-        tile('Registered through Omni links', a.omniRegistrations), tile('Registered by chatbot', a.chatbot),
-        tile('Interviews', iv.scheduled, N(iv.upcoming) + ' coming up'), tile('Interviews completed', iv.completed, N(iv.noShow) + ' no show · ' + N(iv.cancelled) + ' cancelled'), tile('Joined', f.joined)]) : '')
+      + (a ? grid((dept ? [] : [tile('Interested on WhatsApp', i0.total, a.interested ? 'Omni-channel ' + N(i0.omni) + ' · Green Start ' + N(i0.greenStart) : 'not counted per recruiter'),
+        tile('Registered through Omni links', a.omniRegistrations), tile('Registered by chatbot', a.chatbot)]).concat([
+        tile('Interviews', iv.scheduled, N(iv.upcoming) + ' coming up'), tile('Interviews completed', iv.completed, N(iv.noShow) + ' no show · ' + N(iv.cancelled) + ' cancelled'), tile('Joined', f.joined)])) : '')
       + grid([tile('Active jobs', data.jobs.active), tile('Closed jobs', data.jobs.closed), tile('Open in ATS, not published', data.jobs.unpublished),
         tile('Recruiters', data.people.recruiters, N(data.people.leads) + ' team leads'), tile(data.scope === 'all' ? 'In this table' : 'In your team', data.people.team)])
       + (f ? panel('Candidate conversion', table(['Step', 'Count', 'Of all applications'], [['Applications', f.applications, pct(f.applications, f.applications)],
@@ -193,7 +195,7 @@
       + panel('By job category', table(['Job department', 'Candidates', 'Applications'], data.categories.map(function (x) { return [x.name, x.candidates, x.applications]; })))
       + '</div><div id="tlDashRecent"></div>';
     wire(h);
-    TL.api.get('/teamlink/home-counts').then(function (r) {
+    (data.recent ? Promise.resolve({ recent: data.recent }) : TL.api.get('/teamlink/home-counts')).then(function (r) {
       var box = document.getElementById('tlDashRecent');
       if (!box || !r || !r.recent) return;
       box.innerHTML = panel('Recent registrations', '<table class="data"><thead><tr><th>Name</th><th>Location</th><th>Came by</th><th>When</th></tr></thead><tbody>'
