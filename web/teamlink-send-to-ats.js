@@ -42,7 +42,7 @@
          underneath and marked; the ATS takes nobody for a closed one */
       window.TL.api.get('/candidates/import/jobs').then(function (r) {
         var mine = ((r && r.jobs) || []).filter(Boolean)
-          .map(function (j) { return { id: j.id, title: j.title, location: j.location, closed: j.status !== 'open' }; });
+          .map(function (j) { return { id: j.id, title: j.title, location: j.location, client: j.client || '', closed: j.status !== 'open' }; });
         mine.sort(function (a, b) { return (a.closed ? 1 : 0) - (b.closed ? 1 : 0) || String(a.title).localeCompare(String(b.title)); });
         finish(mine.length ? mine : base);
       }, function () { finish(base); });
@@ -50,7 +50,32 @@
   }
 
   var LIST = [];
-  function label(j) { return String(j.title || '') + (j.location ? ' — ' + j.location : '') + (j.closed ? ' (closed)' : ''); }
+  function label(j) { return (j.client ? j.client + ' · ' : '') + String(j.title || '') + (j.location ? ' — ' + j.location : '') + (j.closed ? ' (closed)' : ''); }
+  /* the colleges / clients that have a role in the list, those with an open one first */
+  function clientsOf(list) {
+    var open = {};
+    list.forEach(function (j) { if (j.client) open[j.client] = (open[j.client] || 0) + (j.closed ? 0 : 1); });
+    return Object.keys(open).sort(function (a, b) { return (open[b] ? 1 : 0) - (open[a] ? 1 : 0) || a.localeCompare(b); })
+      .map(function (name) { return { name: name, open: open[name] }; });
+  }
+  function clientBox(list) {
+    var names = clientsOf(list);
+    if (!names.length) return '';
+    return '<label style="display:block;font-size:12px;font-weight:700;margin:0 0 4px" for="tlsaClient">College / Client the candidate is interested in</label>'
+      + '<select id="tlsaClient" onchange="tlSendAtsClient()" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;margin-bottom:10px">'
+      + '<option value="">All colleges / clients</option>'
+      + names.map(function (c) { return '<option value="' + h(c.name) + '">' + h(c.name) + ' (' + (c.open ? c.open + ' open' : 'closed') + ')</option>'; }).join('')
+      + '</select>';
+  }
+  window.tlSendAtsClient = function () {
+    var box = document.getElementById('tlsaFind');
+    window.tlSendAtsFind(box ? box.value : '');
+    /* one college picked and it has exactly one open role: that is the one */
+    var sel = document.getElementById('tlsaJob'), who = (document.getElementById('tlsaClient') || {}).value;
+    if (!sel || !who || sel.value) return;
+    var open = LIST.filter(function (j) { return j.client === who && !j.closed; });
+    if (open.length === 1) sel.value = open[0].id;
+  };
   function countWords(list) {
     var c = list.filter(function (j) { return j.closed; }).length;
     return (list.length - c) + ' open, ' + c + ' closed';
@@ -63,7 +88,8 @@
     var sel = document.getElementById('tlsaJob');
     if (!sel) return;
     var words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
-    var hits = LIST.filter(function (j) { var l = label(j).toLowerCase(); return words.every(function (w) { return l.indexOf(w) >= 0; }); });
+    var who = (document.getElementById('tlsaClient') || {}).value || '';
+    var hits = LIST.filter(function (j) { var l = label(j).toLowerCase(); return (!who || j.client === who) && words.every(function (w) { return l.indexOf(w) >= 0; }); });
     var chosen = sel.value;
     sel.innerHTML = optionsHtml(hits);
     if (hits.some(function (j) { return j.id === chosen; })) sel.value = chosen;
@@ -110,7 +136,7 @@
       +   (n === 1 ? 'This candidate' : n + ' candidates') + ' will be put into the job\'s hiring pipeline at <b>Shortlisted</b>. '
       +   'Anyone already further along for this job is left where they are; nobody is duplicated.</p>'
       + (list.length
-        ? '<label style="display:block;font-size:12px;font-weight:700;margin:0 0 4px" for="tlsaFind">Job</label>'
+        ? clientBox(list) + '<label style="display:block;font-size:12px;font-weight:700;margin:0 0 4px" for="tlsaFind">Job</label>'
           + '<input id="tlsaFind" type="search" autocomplete="off" placeholder="Search: role, client, code, location, department…" oninput="tlSendAtsFind(this.value)" onkeydown="tlSendAtsKey(event)" '
           + 'style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;margin-bottom:6px">'
           + '<select id="tlsaJob" size="8" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:4px;font:inherit">'
@@ -125,6 +151,8 @@
         : '<div class="empty-note">There is no open regular job to send candidates to. Post a job first (walk-ins and external jobs cannot take candidates from here).</div>'
           + '<div class="iw-bar"><div class="sp"><button class="btn btn-ghost" onclick="fcrCloseModal()">Close</button></div></div>')
       + '</div>');
+    var sel = document.getElementById('tlsaJob'), win = sel && sel.closest('.fcr-modal');
+    if (win) { win.style.maxWidth = 'min(1000px,96vw)'; win.style.maxHeight = '96vh'; sel.size = 14; }
   };
 
   window.tlSendAtsGo = function () {

@@ -30879,9 +30879,13 @@ table.data td .tl-af b{white-space:normal}
       }).join('');
       fcrModal('<div class="fcr-jd-head"><h3>WhatsApp chat · '+E(r.name||'')+'</h3><button class="fcr-jd-x" onclick="fcrCloseModal()">✕</button></div>'
         + (msgs.length && r.note ? '<div style="font-size:12px;color:var(--text-soft);margin-bottom:6px">'+E(r.note)+'</div>' : '')
-        + '<div id="tlChatBody" style="max-height:60vh;overflow-y:auto;background:var(--bg-soft,#f4f6f8);border-radius:10px;padding:10px">'
+        + '<div id="tlChatBody" style="height:calc(94vh - 150px);overflow-y:auto;background:var(--bg-soft,#f4f6f8);border-radius:10px;padding:10px">'
         + (bubbles || '<div class="empty-note">'+E(r.note||'No WhatsApp messages with this candidate yet.')+'</div>')+'</div>');
-      var box = document.getElementById('tlChatBody'); if(box) box.scrollTop = box.scrollHeight;
+      var box = document.getElementById('tlChatBody');
+      if(box){
+        var win = box.closest('.fcr-modal'); if(win){ win.style.maxWidth = 'min(1100px,96vw)'; win.style.maxHeight = '96vh'; }
+        box.scrollTop = box.scrollHeight;
+      }
     }, function(e){ tpToastMsg((e && e.message) || 'The chat could not be read.', '⚠️'); });
   };
 
@@ -31204,4 +31208,5 @@ table.data td .tl-af b{white-space:normal}
 <!-- The Admin panel: the seven modules and Admin job posting (loaded last: it decides what the admin sidebar shows) -->
 <script src="teamlink-email-import.js"></script>
 <script src="teamlink-admin-console.js"></script>
+<script src="teamlink-client-resume.js" defer></script>
 </body></html>

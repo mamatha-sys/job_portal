@@ -24,6 +24,7 @@ import { hrmsSessionGate } from './sso/hrms.js';
 import jobRoutes from './routes/jobs.js';
 import companyRoutes from './routes/companies.js';
 import resumeRoutes from './routes/resume.js';
+import clientResumeRoutes from './routes/client-resume.js';
 import bdeRoutes from './routes/bdes.js';
 import candidateRoutes from './routes/candidates.js';
 import exportRoutes from './routes/exports.js';
@@ -455,6 +456,7 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
      path, and /candidates/:id/viewed belongs to who-viewed (0093). */
   app.use('/api', profileViewerRoutes());
   app.use('/api', resumeScoreRoutes());
+  app.use('/api', clientResumeRoutes());
   app.use('/api', voiceSearchRoutes());
   app.use('/api', whatsappAgentRoutes());
   app.use('/api', aiPipelineRoutes());
