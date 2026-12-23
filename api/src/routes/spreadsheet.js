@@ -586,7 +586,10 @@ export default function spreadsheetRoutes() {
           const interest = interestOf(statusCols.map((i) => String(row[i] == null ? '' : row[i])).join(' \n '));
           const badName = notAName(name);
           if (badName) { skipped.push({ line, name: name || undefined, reason: badName, raw: rawCells(row) }); continue; }
-          if (!email && !phone) {
+          /* A row with a name but no phone and no email is imported too (founder 2026-12-23: all the data a recruiter
+             imports is kept). Only a file where NEITHER column was mapped is still refused: that is a mapping mistake,
+             and taking it would save thousands of people with their numbers left behind. */
+          if (!email && !phone && map.phone === undefined && map.email === undefined) {
             /*
              * WHICH of the four things went wrong, not "no contact".
              *
@@ -595,19 +598,7 @@ export default function spreadsheetRoutes() {
              * not a phone number. A recruiter who is told "no phone" on
              * a sheet full of phone numbers has nothing to act on.
              */
-            const noPhoneColumn = map.phone === undefined;
-            const noEmailColumn = map.email === undefined;
-            let reason;
-            if (noPhoneColumn && noEmailColumn) {
-              reason = 'neither a phone nor an email column was mapped - '
-                + 'set one on the Columns step';
-            } else if (noPhoneColumn) {
-              reason = 'no email in this row, and no phone column was mapped';
-            } else if (phoneRead.reason === 'blank') {
-              reason = 'the phone cell is empty and there is no email';
-            } else {
-              reason = `no email, and the phone ${phoneRead.reason}`;
-            }
+            const reason = 'neither a phone nor an email column was mapped - set one on the Columns step';
             skipped.push({ line, name, reason, raw: rawCells(row) });
             continue;
           }
@@ -660,7 +651,16 @@ export default function spreadsheetRoutes() {
                   ($2 <> '' and lower(coalesce(current_company, '')) = lower($2))
                   or ($3 <> '' and lower(coalesce(location, '')) = lower($3))
                 )
-              limit 1`, [name, company, place])).rows[0];
+              limit 1`, [name, company, place])).rows[0]
+            /* A bare name (no contact, company or place): the same file uploaded again must not make a second copy.
+               Only this recruiter's own equally bare profile, and never one made by this same import. */
+            || (!email && !phone && !company && !place ? (await c.query(
+            `select id, name, email, phone from candidates
+              where lower(name) = lower($1) and coalesce(email, '') = '' and coalesce(phone, '') = ''
+                and coalesce(current_company, '') = '' and coalesce(location, '') = ''
+                and owner_recruiter_id is not distinct from $2 and id <> all($3::text[])
+              limit 1`, [name, req.session.role === 'recruiter' ? req.session.profileId : null,
+                imported.map((x) => x.id).filter(Boolean)])).rows[0] : undefined);
 
           const skills = splitList(at(row, 'skills'));
           // "5 Year(s) 6 Month(s)" is 5.5, not 56.
