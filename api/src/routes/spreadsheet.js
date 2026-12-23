@@ -18,7 +18,7 @@ import multer from 'multer';
 import { withUser } from '../db.js';
 import { wrap, badRequest, ApiError } from '../errors.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { readSpreadsheet, writeSheet } from '../xlsx.js';
+import { readSpreadsheet, readWorkbook, writeSheet } from '../xlsx.js';
 import { toRupees } from '../money.js';
 import { inviteCandidates } from '../notify/invite.js';
 import { matchCandidate } from '../ai/match.js';
@@ -150,6 +150,86 @@ const DEFAULT_ORDER = ['name', 'phone', 'email', 'skills', 'location'];
 
 const looksLikeHeader = (row) =>
   row.some((c) => /name|phone|mobile|e.?mail|skill|location/i.test(String(c || '')));
+
+/**
+ * SEVERAL TABS, ONE LIST (founder 2026-12-23: "tab-wise ga estuntey ... kotha matramey thisukuntundhi").
+ *
+ * An import used to read the first tab that had rows and never look at the rest, so a workbook split into tabs (by recruiter, by month,
+ * by source) brought in one tab and quietly left the others. Every visible tab that has a header row (Name, Phone, Email ...) is now read
+ * and the tabs are stacked into ONE list, which then goes through exactly the same steps as a single tab: the column mapping, the
+ * duplicate check against the database AND against the tabs before it, the preview, the skip list.
+ *
+ * Tabs do not agree on their columns, so each later tab is laid onto the first tab's columns: a column with the same heading goes to
+ * that column; one with a different spelling of the same field ("Mobile No" against "Phone") goes to the same field's column; anything
+ * else becomes a new column at the end (so a "Status" column on the second tab is still read for interest). A tab with no header row,
+ * an empty tab and a hidden tab are not read and are reported by name instead of silently dropped.
+ *
+ * @param {{name: string, hidden?: boolean, rows: string[][]}[]} sheets  readWorkbook()'s answer
+ * @returns {{rows: string[][]|null, origin: {sheet: string, row: number}[], sheets: object[], used: number}}
+ *   rows: the header row first, then every data row; origin[i]: the tab and row number data row i came from
+ */
+const sameHeading = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase();
+const emptyRow = (r) => !(Array.isArray(r) ? r : []).some((c) => String(c == null ? '' : c).trim() !== '');
+export function stackSheets(sheets) {
+  const info = [];
+  const data = [];
+  const origin = [];
+  let header = null;
+  let hMap = {};
+  let used = 0;
+  for (const sh of sheets || []) {
+    const rows = Array.isArray(sh.rows) ? sh.rows : [];
+    if (sh.hidden) { info.push({ name: sh.name, rows: 0, used: false, why: 'hidden tab' }); continue; }
+    if (!rows.some((r) => !emptyRow(r))) { info.push({ name: sh.name, rows: 0, used: false, why: 'empty tab' }); continue; }
+    let hi = -1; let hm = null;
+    for (let i = 0; i < Math.min(rows.length, 15); i += 1) {
+      if (!looksLikeHeader(rows[i])) continue;
+      const found = mapColumns(rows[i]);
+      if (Object.keys(found).length < 2) continue;
+      hi = i; hm = found; break;
+    }
+    if (hi < 0) { info.push({ name: sh.name, rows: 0, used: false, why: 'no header row (Name, Phone, Email ...) in its first 15 rows' }); continue; }
+    const cells = rows[hi].map((c) => String(c == null ? '' : c).trim());
+    const target = [];
+    if (!header) {
+      // the first tab keeps every column where it is, headed or not (a column with no heading is still judged by what is in it)
+      const wide = rows.slice(hi).reduce((w, r) => Math.max(w, r.length), cells.length);
+      header = Array.from({ length: wide }, (_, j) => cells[j] || '');
+      hMap = mapColumns(header);
+      for (let j = 0; j < wide; j += 1) target[j] = j;
+    } else {
+      const taken = new Set();
+      cells.forEach((h, j) => {
+        if (!h) return;
+        let t = header.findIndex((u, k) => !taken.has(k) && sameHeading(u) === sameHeading(h));
+        if (t < 0) {
+          const f = Object.keys(hm).find((x) => hm[x] === j);
+          if (f !== undefined && hMap[f] !== undefined && !taken.has(hMap[f])) t = hMap[f];
+        }
+        if (t < 0) { header.push(h); t = header.length - 1; }
+        taken.add(t);
+        target[j] = t;
+      });
+    }
+    let n = 0;
+    for (let i = hi + 1; i < rows.length; i += 1) {
+      if (emptyRow(rows[i])) continue;
+      const out = [];
+      rows[i].forEach((v, j) => { if (target[j] !== undefined) out[target[j]] = v; });
+      data.push(out);
+      origin.push({ sheet: sh.name, row: i + 1 });
+      n += 1;
+    }
+    info.push({ name: sh.name, rows: n, used: true });
+    used += 1;
+  }
+  if (!header) return { rows: null, origin: [], sheets: info, used: 0 };
+  const width = header.length;
+  return {
+    rows: [header, ...data.map((r) => Array.from({ length: width }, (_, k) => (r[k] == null ? '' : String(r[k]))))],
+    origin, sheets: info, used,
+  };
+}
 
 const splitList = (v) => String(v || '')
   .split(/[;,|]/).map((x) => x.trim()).filter(Boolean).slice(0, 40);
@@ -376,12 +456,27 @@ export default function spreadsheetRoutes() {
     upload.single('file'), wrap(async (req, res) => {
       let rows;
       let format;
+      // a workbook with several tabs: which ones were read, and where each stacked row came from (see stackSheets)
+      let tabs = null;
+      let origin = null;
 
       if (req.file) {
         try {
           const out = readSpreadsheet(req.file.buffer, req.file.originalname || '');
           rows = out.rows;
           format = out.format;
+          if (format === 'xlsx') {
+            /* Every visible tab with a header row, stacked into one list. A workbook with one usable tab goes the old way, unchanged;
+               anything unexpected in the multi-tab path falls back to the first tab rather than failing the upload. */
+            try {
+              const book = readWorkbook(req.file.buffer);
+              if (book.filter((t) => !t.hidden && t.rows.some((r) => !emptyRow(r))).length > 1) {
+                const st = stackSheets(book);
+                tabs = st.sheets;
+                if (st.used > 1 && st.rows) { rows = st.rows; origin = st.origin; }
+              }
+            } catch (e) { console.error('[import] tabs not read, using the first tab:', e.message); tabs = null; origin = null; }
+          }
         } catch (err) {
           throw new ApiError(422, err.code || 'UNREADABLE_FILE', err.message);
         }
@@ -822,6 +917,16 @@ export default function spreadsheetRoutes() {
         }
       });
 
+      /* Several tabs: say which tab and row each person came from (their line number is the one in the stacked list). */
+      if (origin) {
+        for (const list of [imported, updated, skipped]) {
+          for (const x of list) {
+            const o = origin[x.line - 2];
+            if (o) { x.sheet = o.sheet; x.sheetLine = o.row; }
+          }
+        }
+      }
+
       /*
        * INTERESTED -> THE CHOSEN JOB -> THE ATS (founder 2026-11-10: "interested ayina candidate ni aa job role ki send cheyyali, login
        * credentials vaddu"). An interested candidate gets an application on the job this list was imported for, as a recruiter adding them
@@ -1070,6 +1175,8 @@ export default function spreadsheetRoutes() {
         }, {}),
         fields: FIELDS.map(([f]) => f),
         totalRows: rows.length,
+        // a workbook with several tabs: each tab, how many rows it gave, and the ones that were not read (and why); null for one tab / CSV
+        sheets: tabs,
         imported: imported.length,
         updated: updated.length,
         skipped: skipped.length,

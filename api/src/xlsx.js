@@ -280,13 +280,8 @@ const colOf = (ref) => {
   return n - 1;
 };
 
-/**
- * Read the first worksheet as a grid of strings.
- *
- * @param {Buffer} buf  the .xlsx file
- * @returns {string[][]} rows, ragged edges filled with ''
- */
-export function readSheet(buf) {
+/** The checks every reader makes first: empty, legacy .xls, password-protected, not a workbook at all. */
+function assertWorkbook(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 4) throw new Error('That file is empty.');
 
   // The legacy binary format is not a zip and cannot be read here. Say so
@@ -319,6 +314,57 @@ export function readSheet(buf) {
     err.code = 'NOT_XLSX';
     throw err;
   }
+}
+
+/** One worksheet's XML as a grid of strings (ragged edges filled with ''). */
+function gridOf(xml, strings) {
+  const rows = [];
+
+  for (const rowXml of xml.match(/<row[^>]*>[\s\S]*?<\/row>/g) || []) {
+    const row = [];
+    for (const m of rowXml.matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)) {
+      const attrs = m[1];
+      const inner = m[2];
+      const ref = (/r="([A-Z]+\d+)"/.exec(attrs) || [])[1];
+      const type = (/t="([^"]+)"/.exec(attrs) || [])[1] || 'n';
+      const col = ref ? colOf(ref) : row.length;
+
+      let value = '';
+      if (type === 's') {
+        const idx = Number((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1]);
+        value = strings[idx] !== undefined ? strings[idx] : '';
+      } else if (type === 'inlineStr') {
+        value = unescapeXml(
+          [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join(''));
+      } else if (type === 'str') {
+        // A formula: the cached result is what an import wants.
+        value = unescapeXml((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1] || '');
+      } else {
+        value = unescapeXml((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1] || '');
+      }
+
+      while (row.length < col) row.push('');
+      row[col] = String(value).trim();
+    }
+    rows.push(row);
+  }
+
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  return rows.map((r) => {
+    const out = r.slice();
+    while (out.length < width) out.push('');
+    return out.map((v) => (v === undefined || v === null ? '' : String(v)));
+  });
+}
+
+/**
+ * Read the first worksheet as a grid of strings.
+ *
+ * @param {Buffer} buf  the .xlsx file
+ * @returns {string[][]} rows, ragged edges filled with ''
+ */
+export function readSheet(buf) {
+  assertWorkbook(buf);
 
   const strings = sharedStrings(buf);
 
@@ -364,43 +410,65 @@ export function readSheet(buf) {
     err.code = 'NO_WORKSHEET';
     throw err;
   }
-  const rows = [];
+  return gridOf(xml, strings);
+}
 
-  for (const rowXml of xml.match(/<row[^>]*>[\s\S]*?<\/row>/g) || []) {
-    const row = [];
-    for (const m of rowXml.matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)) {
-      const attrs = m[1];
-      const inner = m[2];
-      const ref = (/r="([A-Z]+\d+)"/.exec(attrs) || [])[1];
-      const type = (/t="([^"]+)"/.exec(attrs) || [])[1] || 'n';
-      const col = ref ? colOf(ref) : row.length;
+/**
+ * EVERY TAB of a workbook, each as its own grid.
+ *
+ * readSheet() above takes the first tab that has rows and stops, which is right for a file with one list in it and wrong for a
+ * workbook somebody has split into tabs (by recruiter, by month, by source). Founder 2026-12-23: "tab-wise ga estuntey ... kotha
+ * matramey thisukuntundhi" - only the first tab was imported and the others were never looked at.
+ *
+ * The tab names and their order come from xl/workbook.xml and the files they point at from xl/_rels/workbook.xml.rels, so a tab
+ * called "Priya" is read as "Priya", not as sheet2.xml. A workbook without those parts falls back to the worksheets in the archive
+ * in their natural order, named "Sheet 1", "Sheet 2", ... Hidden tabs are returned flagged: whoever calls this decides.
+ *
+ * @param {Buffer} buf  the .xlsx file
+ * @returns {{name: string, hidden: boolean, rows: string[][]}[]}
+ */
+export function readWorkbook(buf) {
+  assertWorkbook(buf);
+  const strings = sharedStrings(buf);
+  const out = [];
 
-      let value = '';
-      if (type === 's') {
-        const idx = Number((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1]);
-        value = strings[idx] !== undefined ? strings[idx] : '';
-      } else if (type === 'inlineStr') {
-        value = unescapeXml(
-          [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join(''));
-      } else if (type === 'str') {
-        // A formula: the cached result is what an import wants.
-        value = unescapeXml((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1] || '');
-      } else {
-        value = unescapeXml((/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1] || '');
-      }
-
-      while (row.length < col) row.push('');
-      row[col] = String(value).trim();
+  const wb = readZipEntry(buf, 'xl/workbook.xml');
+  const rels = readZipEntry(buf, 'xl/_rels/workbook.xml.rels');
+  if (wb && rels) {
+    const target = new Map();
+    for (const m of rels.toString('utf8').matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
+      const id = (/\bId="([^"]+)"/.exec(m[1]) || [])[1];
+      const to = (/\bTarget="([^"]+)"/.exec(m[1]) || [])[1];
+      if (id && to) target.set(id, to);
     }
-    rows.push(row);
+    for (const m of wb.toString('utf8').matchAll(/<sheet\b([^>]*?)\/?>/g)) {
+      const a = m[1];
+      const rid = (/\br:id="([^"]+)"/.exec(a) || [])[1];
+      let to = rid ? target.get(rid) : null;
+      if (!to) continue;
+      to = to.startsWith('/') ? to.slice(1) : `xl/${to}`;
+      const data = readZipEntry(buf, to);
+      if (!data) continue; // a chart sheet or a part that is not there: nothing to read
+      out.push({
+        name: unescapeXml((/\bname="([^"]*)"/.exec(a) || [])[1] || `Sheet ${out.length + 1}`),
+        hidden: /\bstate="(hidden|veryHidden)"/.test(a),
+        rows: gridOf(data.toString('utf8'), strings),
+      });
+    }
   }
+  if (out.length) return out;
 
-  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
-  return rows.map((r) => {
-    const out = r.slice();
-    while (out.length < width) out.push('');
-    return out.map((v) => (v === undefined || v === null ? '' : String(v)));
-  });
+  const names = zipNames(buf)
+    .filter((n) => /^xl\/worksheets\/[^/]+\.xml$/i.test(n))
+    .sort((a, b) => {
+      const num = (x) => Number((/(\d+)\.xml$/i.exec(x) || [])[1] || 1e9);
+      return num(a) - num(b) || a.localeCompare(b);
+    });
+  for (const n of names) {
+    const data = readZipEntry(buf, n);
+    if (data) out.push({ name: `Sheet ${out.length + 1}`, hidden: false, rows: gridOf(data.toString('utf8'), strings) });
+  }
+  return out;
 }
 
 /**

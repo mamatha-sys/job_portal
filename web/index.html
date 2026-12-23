@@ -30402,6 +30402,19 @@ table.data td .tl-af b{white-space:normal}
 
   /* ---- 3 · review ---------------------------------------------------- */
 
+  /* A workbook with several tabs: which tabs were read (and how many rows each gave), and which were left out and why. */
+  function iwTabs(r){
+    var t = r && r.sheets;
+    if(!t || !t.length) return '';
+    var read = t.filter(function(x){ return x.used; }), left = t.filter(function(x){ return !x.used; });
+    return '<div style="font-size:12.5px;margin:12px 0;line-height:1.5">'
+      + '<b>'+read.length+' tab'+(read.length===1?'':'s')+' read:</b> '
+      + read.map(function(x){ return E(x.name)+' ('+x.rows+')'; }).join(', ')
+      + (left.length ? '<br><span style="color:var(--text-soft)">Not read: '
+          + left.map(function(x){ return E(x.name)+' — '+E(x.why); }).join('; ')+'</span>' : '')
+      + '</div>';
+  }
+
   function iwReview(){
     var w = iw(), r = w.result || {};
     var d = r.detail || {};
@@ -30422,6 +30435,7 @@ table.data td .tl-af b{white-space:normal}
       + '<div class="t dup"><div class="k">Duplicates</div><div class="v">'+dupes.length+'</div></div>'
       + '<div class="t bad"><div class="k">Invalid</div><div class="v">'+bad.length+'</div></div>'
       + '</div>'
+      + iwTabs(r)
 
       + (fresh.length ? '<div style="font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;'
           + 'color:var(--text-soft);margin:4px 0 7px">New candidates — first '+Math.min(8,fresh.length)+'</div>'
@@ -30443,7 +30457,7 @@ table.data td .tl-af b{white-space:normal}
           + '<div style="border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:150px">'
           + '<table class="iw-tbl"><thead><tr><th>Row</th><th>Name</th><th>Why</th></tr></thead><tbody>'
           + bad.slice(0,12).map(function(x){
-              return '<tr><td>'+E(x.line)+'</td><td>'+E(x.name||'—')+'</td><td>'+E(x.reason)+'</td></tr>';
+              return '<tr><td>'+E(x.sheet ? x.sheet+' · row '+x.sheetLine : x.line)+'</td><td>'+E(x.name||'—')+'</td><td>'+E(x.reason)+'</td></tr>';
             }).join('')
           + '</tbody></table></div>' : '')
 
@@ -30744,6 +30758,7 @@ table.data td .tl-af b{white-space:normal}
       + '<div class="t dup"><div class="k">Duplicates merged</div><div class="v">'+(r.updated||0)+'</div></div>'
       + '<div class="t bad"><div class="k">Skipped</div><div class="v">'+(r.skipped||0)+'</div></div>'
       + '</div>'
+      + iwTabs(r)
       + (r.importId ? '<div style="font-size:11.5px;color:var(--text-soft);margin-top:9px;text-align:center">'
           + 'Recorded as import <b>'+E(r.importId)+'</b> — who ran it, what the file was called and how '
           + 'each column was mapped are all on file.</div>' : '')
