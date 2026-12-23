@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var allowed = {};          // session key -> true | false
-  var data = null, period = 'day';
+  var data = null, period = 'day', filters = {}, asked = 0;
 
   function sess() { try { return (typeof STATE !== 'undefined' && STATE.session) || null; } catch (e) { return null; } }
   function staff(s) { return s && (s.role === 'recruiter' || s.role === 'admin'); }
@@ -50,17 +50,38 @@
   function load(fresh) {
     var h = document.getElementById('tlDash');
     if (!h) return;
-    h.innerHTML = head('') + '<div class="empty-note">Counting…</div>';
+    if (!data) h.innerHTML = head('') + '<div class="empty-note">Counting…</div>';
+    else { var n = h.querySelector('[data-note]'); if (n) n.textContent = 'Counting…'; }
     wire(h);
-    TL.api.get('/teamlink/analytics' + (fresh ? '?fresh=1' : '')).then(function (r) { data = r; paint(); }, function (e) {
+    var qs = Object.keys(filters).filter(function (k) { return filters[k]; }).map(function (k) { return k + '=' + encodeURIComponent(filters[k]); });
+    if (fresh) qs.push('fresh=1');
+    var mine = (asked += 1);       /* the answer to the last question, not the last answer to arrive */
+    TL.api.get('/teamlink/analytics' + (qs.length ? '?' + qs.join('&') : '')).then(function (r) { if (mine !== asked) return; data = r; paint(); }, function (e) {
+      if (mine !== asked) return;
+      data = null;
       h.innerHTML = head('') + '<div class="empty-note">' + E((e && e.message) || 'The dashboard could not be loaded.') + '</div>';
       wire(h);
     });
   }
 
+  function filterBar() {
+    var box = 'display:block;margin-top:3px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:13px system-ui;min-width:140px';
+    var lab = 'font-size:11.5px;color:var(--text-soft)';
+    var date = function (k, label) { return '<label style="' + lab + '">' + label + '<input type="date" data-filter="' + k + '" value="' + E(filters[k] || '') + '" style="' + box + '"></label>'; };
+    var pick = function (k, label, items) {
+      return '<label style="' + lab + '">' + label + '<select data-filter="' + k + '" style="' + box + '"><option value="">All</option>'
+        + items.map(function (x) { var v = x.id || x, t = x.name || x; return '<option value="' + E(v) + '"' + (filters[k] === v ? ' selected' : '') + '>' + E(t) + '</option>'; }).join('') + '</select></label>';
+    };
+    var o = data.options;
+    return '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:14px">'
+      + date('from', 'From') + date('to', 'To') + pick('recruiter', 'Recruiter', o.recruiters) + pick('department', 'Department', o.departments)
+      + pick('source', 'Source', o.sources) + pick('category', 'Job category', o.categories)
+      + '<button class="btn btn-ghost btn-sm" data-do="clear">Clear filters</button></div>';
+  }
+
   function head(note) {
     return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><h2 style="margin:0">TL Dashboard</h2>'
-      + '<span style="font-size:12.5px;color:var(--text-soft)">' + E(note) + '</span><span style="flex:1"></span>'
+      + '<span data-note style="font-size:12.5px;color:var(--text-soft)">' + E(note) + '</span><span style="flex:1"></span>'
       + '<button class="btn btn-ghost btn-sm" data-do="refresh">Refresh</button><button class="btn btn-ghost btn-sm" data-do="close">✕ Close</button></div>';
   }
 
@@ -72,7 +93,14 @@
       if (what === 'close') close();
       else if (what === 'refresh') load(true);
       else if (what === 'csv') csv();
+      else if (what === 'clear') { filters = {}; load(false); }
       else { period = what; paint(); }
+    };
+    h.onchange = function (ev) {
+      var k = ev.target.getAttribute('data-filter');
+      if (!k) return;
+      filters[k] = ev.target.value;
+      load(false);
     };
   }
 
@@ -126,14 +154,16 @@
     var pct = function (x, y) { return y ? Math.round((x / y) * 1000) / 10 + '%' : ''; };
     var note = (data.scope === 'bde' ? 'BDE department candidates.' : 'Whole company. The recruiter table is ' + (data.scope === 'all' ? 'everyone.' : 'your team.'))
       + ' Counted ' + new Date(data.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-      + (!a && data.scope !== 'bde' ? ' · TeamLink did not answer: interested, chatbot and interview figures are missing. Press Refresh.' : '');
+      + (!a && data.scope !== 'bde' ? ' · TeamLink did not answer: interested, chatbot and interview figures are missing. Press Refresh.' : '')
+      + (a && data.filtered ? ' · Interested, form and chatbot figures follow the dates only; interviews and joinings follow the dates, recruiter and department. Job figures are not filtered.' : '');
     var teamTable = '<table class="data"><thead><tr>' + TEAM.map(function (c) { return '<th>' + E(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>'
       + teamRows().map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td>' + (i < 3 ? E(c) : N(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
     var btn = function (k, label) { return '<button class="btn btn-sm ' + (period === k ? 'btn-primary' : 'btn-ghost') + '" data-do="' + k + '">' + label + '</button> '; };
-    h.innerHTML = head(note)
+    var i0 = (a && a.interested) || {};
+    h.innerHTML = head(note) + filterBar()
       + grid([tile('Total candidates', t.total, N(t.new7) + ' new in 7 days'), tile('Active candidates', t.active, 'not "not looking" or placed'),
         tile('Registered on the portal', t.registered), tile('Shine', t.shine), tile('Naukri', t.naukri), tile('Other sources', data.others)])
-      + (a ? grid([tile('Interested on WhatsApp', a.interested.total, 'Omni-channel ' + N(a.interested.omni) + ' · Green Start ' + N(a.interested.greenStart)),
+      + (a ? grid([tile('Interested on WhatsApp', i0.total, a.interested ? 'Omni-channel ' + N(i0.omni) + ' · Green Start ' + N(i0.greenStart) : 'not counted per recruiter'),
         tile('Registered through Omni links', a.omniRegistrations), tile('Registered by chatbot', a.chatbot),
         tile('Interviews', iv.scheduled, N(iv.upcoming) + ' coming up'), tile('Interviews completed', iv.completed, N(iv.noShow) + ' no show · ' + N(iv.cancelled) + ' cancelled'), tile('Joined', f.joined)]) : '')
       + grid([tile('Active jobs', data.jobs.active), tile('Closed jobs', data.jobs.closed), tile('Open in ATS, not published', data.jobs.unpublished),
