@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { config } from './config.js';
 import { ApiError, CODES } from './errors.js';
+import { isEncryptedDocx, passwordError } from './resume/extract.js';
 
 /* ------------------------------------------------------------------ *
  * Validation — content, not the client's word for it
@@ -99,6 +100,8 @@ export function validateResume(buffer, originalName) {
   }
 
   const claimed = extname(originalName || '').replace('.', '').toLowerCase();
+  /* a protected .docx has the signature of a .doc: say what is wrong rather than "its contents are DOC" */
+  if (isEncryptedDocx(buffer)) throw passwordError();
   const match = SIGNATURES.find((s) => s.test(buffer));
 
   if (!match) {

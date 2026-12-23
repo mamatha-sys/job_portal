@@ -31,6 +31,7 @@
  */
 import mammoth from 'mammoth';
 import { inflateRawSync } from 'node:zlib';
+import { createRequire } from 'node:module';
 import { ApiError, CODES } from '../errors.js';
 
 /** Distinct enough that the UI can say what actually went wrong. */
@@ -40,6 +41,7 @@ export const RESUME_CODES = {
   PDF_FAILED:   'RESUME_PDF_FAILED',
   DOC_FAILED:   'RESUME_DOC_FAILED',
   NO_TEXT:      'RESUME_NO_TEXT',
+  PASSWORD:     'RESUME_PASSWORD_PROTECTED',
 };
 
 /* A resume with fewer than this many characters of text is not a resume
@@ -219,38 +221,63 @@ async function fromPdf(buffer) {
 }
 
 /**
- * Legacy .doc — an OLE2 compound file, with the text stored as UTF-16LE
- * runs inside a WordDocument stream.
+ * Legacy .doc - an OLE2 compound file. Read with word-extractor, which follows
+ * Word's own piece table. The earlier byte-scraping returned the style names
+ * ("Default Paragraph Font") of a real Word file and reported it as parsed, so
+ * there is no scraping fallback: a file that cannot be read says so.
  *
- * There is no dependency-free parser that handles the format properly, so
- * this recovers the text runs: decode as UTF-16LE, then keep sequences of
- * printable characters. It works on ordinary Word-generated .doc files and
- * is honest when it does not — this is the one format where a clean
- * failure is a real possibility, and the message says what to do about it
- * rather than blaming the file.
+ * The package is loaded on first use: an install that has not fetched it yet
+ * loses .doc reading only, not the whole server.
  */
-function fromDoc(buffer) {
-  const utf16 = buffer.toString('utf16le');
-  const runs = utf16.match(/[\x20-\x7E -ɏ][\x20-\x7E -ɏ\s]{6,}/g) || [];
-  let text = runs.join('\n');
-
-  if (text.trim().length < MIN_USEFUL_CHARS) {
-    // Some .doc files store 8-bit text instead
-    const latin = buffer.toString('latin1').replace(/\x00/g, '');
-    text = (latin.match(/[\x20-\x7E]{6,}/g) || []).join('\n');
-  }
-
-  text = text
-    .replace(/[^\S\n]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  if (text.length < MIN_USEFUL_CHARS) {
-    throw new ApiError(422, RESUME_CODES.DOC_FAILED,
-      'This is an older .doc file and its text could not be recovered. ' +
-      'Please open it in Word and save it as .docx or PDF, then upload again.');
+async function fromDoc(buffer) {
+  const unreadable = () => new ApiError(422, RESUME_CODES.DOC_FAILED,
+    'This is an older .doc file and its text could not be recovered. ' +
+    'Please open it in Word and save it as .docx or PDF, then upload again.');
+  if (await isPasswordProtected(buffer)) throw passwordError();
+  let text;
+  try {
+    const { default: WordExtractor } = await import('word-extractor');
+    const doc = await new WordExtractor().extract(buffer);
+    /* headers carry the name and contact details on many CVs, text boxes the sidebar */
+    text = [doc.getHeaders({ includeFooters: false }), doc.getBody(), doc.getTextboxes({ includeHeadersAndFooters: false })]
+      .map((part) => String(part || '').trim()).filter(Boolean).join('\n');
+  } catch (err) {
+    console.error('[resume] a .doc file could not be read:', err.message);
+    throw unreadable();
   }
   return { text, parser: 'doc-ole2' };
+}
+
+/* ------------------------------------------------------------------ *
+ * password-protected Word files
+ * ------------------------------------------------------------------ */
+export const passwordError = () => new ApiError(422, RESUME_CODES.PASSWORD,
+  'This file is password-protected. Please remove the password and upload it again.');
+
+/** A protected .docx is an OLE file holding the whole document as one "EncryptedPackage" stream. */
+export function isEncryptedDocx(buffer) {
+  return buffer.length > 8 && buffer.toString('hex', 0, 8) === 'd0cf11e0a1b11ae1'
+    && buffer.includes(Buffer.from('EncryptedPackage', 'utf16le'));
+}
+
+/** A protected .doc says so in the header of its WordDocument stream (the fEncrypted bit). */
+async function isPasswordProtected(buffer) {
+  if (isEncryptedDocx(buffer)) return true;
+  try {
+    const require = createRequire(import.meta.url);
+    const OleCompoundDoc = require('word-extractor/lib/ole-compound-doc');
+    const BufferReader = require('word-extractor/lib/buffer-reader');
+    const ole = new OleCompoundDoc(new BufferReader(buffer));
+    await ole.read();
+    const head = await new Promise((resolve, reject) => {
+      const chunks = [];
+      ole.stream('WordDocument').on('data', (d) => chunks.push(d))
+        .on('error', reject).on('end', () => resolve(Buffer.concat(chunks)));
+    });
+    return head.length > 12 && head.readUInt16LE(0) === 0xa5ec && (head.readUInt16LE(10) & 0x0100) !== 0;
+  } catch {
+    return false;                       // not readable as a Word file; the extractor reports that
+  }
 }
 
 /** TXT, honouring a BOM if there is one. */
@@ -291,7 +318,7 @@ export async function extractResumeText(buffer, originalName = '') {
 
   const out = kind === 'pdf'  ? await fromPdf(buffer)
             : kind === 'docx' ? await fromDocx(buffer)
-            : kind === 'doc'  ? fromDoc(buffer)
+            : kind === 'doc'  ? await fromDoc(buffer)
             :                   fromTxt(buffer);
 
   // Control characters and zero-width joiners come out of some PDFs and

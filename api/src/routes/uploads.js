@@ -392,6 +392,18 @@ export default function uploadRoutes() {
           continue;
         }
 
+        /* A batch fills gaps. A resume already on file is the one somebody chose: it is never replaced here. */
+        // eslint-disable-next-line no-await-in-loop
+        const onFile = await withUser(req.session, async (c) => (await c.query(
+          `select resume_file from candidates where id=$1 and coalesce(resume_storage_path,'') <> ''`,
+          [hit.candidateId])).rows[0]);
+        if (onFile) {
+          refused.push({ file: name,
+            reason: `${hit.name} already has a resume on file (${onFile.resume_file}), so it was not replaced. `
+              + 'To replace it, upload this file from their profile.' });
+          continue;
+        }
+
         let stored;
         try {
           // Magic bytes. A file that is not a document never reaches

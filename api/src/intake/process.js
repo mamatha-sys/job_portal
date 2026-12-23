@@ -64,16 +64,33 @@ import { bodyOf, attachmentsOf } from './mime.js';
  * over. The file is still stored and the person is still created - a
  * name and a role in front of a recruiter beats nothing.
  */
-async function fieldsFromAttachedCv(message) {
-  const files = message.attachments || [];
-  if (!files.length) return {};
-  try {
-    const doc = await extractResumeText(files[0].buffer, files[0].filename);
-    return extractFields(doc.text).fields || {};
-  } catch (err) {
-    console.error('[intake] the attached CV could not be read:', err.message);
-    return {};
+const cvRead = new WeakMap();
+function fieldsFromAttachedCv(message) {
+  if (!cvRead.has(message)) cvRead.set(message, readAttachedCv(message));
+  return cvRead.get(message);
+}
+
+/* The document-looking files first: a signature image or logo is often the first attachment. */
+async function readAttachedCv(message) {
+  const files = (message.attachments || []).filter((a) => a && a.buffer && a.buffer.length);
+  const isDoc = (a) => /\.(pdf|docx?|txt)$/i.test(String(a.filename || ''));
+  for (const file of [...files.filter(isDoc), ...files.filter((a) => !isDoc(a))]) {
+    try {
+      const doc = await extractResumeText(file.buffer, file.filename);
+      return extractFields(doc.text).fields || {};
+    } catch (err) {
+      console.error('[intake] the attached CV could not be read:', err.message);
+    }
   }
+  return {};
+}
+
+/** The mailbox's own address, or a recruiter/admin/client of this portal: never the candidate's. */
+async function notTheCandidates(addr, mailbox) {
+  if (addr === String(mailbox.address || '').toLowerCase()) return true;
+  const staff = await withUser(ENGINE, (cl) => cl.query(
+    `select 1 from users where lower(email) = $1 and role <> 'candidate' limit 1`, [addr])).catch(() => ({ rows: [] }));
+  return staff.rows.length > 0;
 }
 
 const newId = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -101,10 +118,7 @@ export async function senderEmail(message, mailbox, source) {
   if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(addr)) return '';
   if (/(^|[._-])(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce|notifications?|alerts?)([._+-]|@)/.test(addr)) return '';
   if (/@([a-z0-9-]+\.)*(naukri|infoedge|resdex|shine|shinemail|monster|indeed|linkedin|foundit|apna)\./.test(addr)) return '';
-  if (addr === String(mailbox.address || '').toLowerCase()) return '';
-  const staff = await withUser(ENGINE, (cl) => cl.query(
-    `select 1 from users where lower(email) = $1 and role <> 'candidate' limit 1`, [addr])).catch(() => ({ rows: [] }));
-  return staff.rows.length ? '' : addr;
+  return (await notTheCandidates(addr, mailbox)) ? '' : addr;
 }
 
 /** The identity the importer runs as: it must see every candidate. */
@@ -498,6 +512,17 @@ export async function processMessage(session, { mailbox, message, rowId, provide
   }
 
   const c = parsed.candidate;
+  /*
+   * THE ATTACHED CV, FOR EVERY APPLICATION: its email and number come before the address the mail was sent from
+   * (people apply from a second address, and others forward CVs), and they are what finds somebody already here.
+   */
+  const cv = await fieldsFromAttachedCv(message);
+  let cvEmail = String(cv.email || '').toLowerCase();
+  if (cvEmail && await notTheCandidates(cvEmail, mailbox)) cvEmail = '';
+  const cvPhone = cv.phone || cv.altPhone || '';
+  if (!c.name && cv.name) c.name = cv.name;
+  if (!c.email && cvEmail) c.email = cvEmail;
+  if (!c.phone && cvPhone) c.phone = cvPhone;
   if (!c.name) {
     return finish('needs_review', 'No candidate name could be read from this email.');
   }
@@ -544,14 +569,15 @@ export async function processMessage(session, { mailbox, message, rowId, provide
   /* ---- the person ------------------------------------------------- */
   const found = await withUser(ENGINE, async (cl) => {
     const digits = String(c.phone || '').replace(/\D/g, '');
+    const emails = [String(c.email || '').toLowerCase(), cvEmail].filter(Boolean);
+    const phones = [digits, String(cvPhone).replace(/\D/g, '')].filter((d) => d.length >= 10).map((d) => d.slice(-10));
     const { rows } = await cl.query(
       `select * from candidates
-        where ($1 <> '' and lower(email) = $1)
-           or ($2 <> '' and length($2) >= 10
-               and right(regexp_replace(coalesce(phone,''), '[^0-9]', '', 'g'), 10) = right($2, 10))
-        order by case when lower(email) = $1 then 0 else 1 end
+        where lower(email) = any($1::text[])
+           or right(regexp_replace(coalesce(phone,''), '[^0-9]', '', 'g'), 10) = any($2::text[])
+        order by case when lower(email) = any($1::text[]) then 0 else 1 end
         limit 1`,
-      [String(c.email || '').toLowerCase(), digits]);
+      [emails, phones]);
     if (rows[0]) return rows[0];
 
     /*
@@ -649,6 +675,16 @@ export async function processMessage(session, { mailbox, message, rowId, provide
     `select j.*, co.name as company_name from jobs j
        left join companies co on co.id = j.company_id
       where j.status = 'open' and not j.paused and not j.archived limit 500`)).rows);
+
+  /* A person writing in names the role in the subject, not in a labelled line. Only a requirement that is already
+     open counts: nothing is created from free text. */
+  if (!c.appliedRole && !c.requirementId) {
+    const subject = String(message.subject || '').toLowerCase();
+    const named = jobs.map((j) => String(j.title || '').trim())
+      .filter((t) => t.length >= 4 && new RegExp(`(^|[^a-z0-9])${t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(subject))
+      .sort((a, b) => b.length - a.length)[0];
+    if (named) c.appliedRole = named;
+  }
 
   const match = matchRequirement(
     c,

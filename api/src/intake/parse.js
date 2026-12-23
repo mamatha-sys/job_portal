@@ -114,6 +114,20 @@ export function classify(message, rules = DEFAULT_RULES) {
     return { isApplication: false, confidence: 0, why: 'automated sender with no application content' };
   }
 
+  /*
+   * SOMEBODY WRITING IN WITH THEIR CV. "Application for DevOps Engineer - please find my resume attached" carries
+   * no labelled block and scored too low to be looked at, so the person was filed as "not an application". A
+   * document attached, a sentence that says they are applying or attaching a CV, and a mention of the CV.
+   */
+  const files = [...(message.attachments || []).map((a) => a && a.filename), message.attachmentName].filter(Boolean);
+  const words = `${subject}\n${body}`;
+  if (files.some((f) => /\.(pdf|docx?|rtf|odt|txt)$/i.test(f))
+      && /\bapplication for\b|\bapply(?:ing)? (?:for|to)\b|\bjob application\b|\b(?:attach(?:ed|ing)|enclos(?:ed|ing))\b[^.\n]{0,40}\b(?:resume|cv|biodata|curriculum vitae)\b|\b(?:resume|cv|biodata|curriculum vitae)\b[^.\n]{0,40}\b(?:attached|enclosed)\b/.test(words)
+      && (/\b(?:resume|cv|biodata|curriculum vitae)\b/.test(words) || files.some((f) => /resume|biodata|(^|[^a-z])cv([^a-z]|$)/i.test(f)))
+      && !/\b(?:leave|loan|reimbursement|permission)\b/.test(subject)) {
+    return { isApplication: true, confidence: Math.max(0.5, Math.min(1, score / 8)), why: 'an application with a CV attached' };
+  }
+
   return {
     isApplication: score >= 4,
     confidence: Math.min(1, score / 8),

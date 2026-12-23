@@ -393,8 +393,37 @@ function isPersonName(line) {
  * neither, and a profile is read by recruiters who will not know it was
  * a guess.
  */
+/* Words of a skill, a language, a job title or an institution: a line holding one is not somebody's name. */
+const NOT_NAME_WORD = /^(?:apis?|rest|java|javascript|python|django|sql|mysql|postgresql|mongodb|aws|azure|excel|office|powerpoint|spring|boot|react|node|angular|docker|kubernetes|git|linux|html|css|testing|design|development|management|handling|communication|negotiation|sales|marketing|care|monitoring|therapy|triage|learning|solving|thinking|team|leadership|english|telugu|hindi|tamil|kannada|malayalam|data|analysis|analytics|services|web|cloud|framework|tools|programming|software|engineer|developer|manager|nurse|executive|university|college|institute|school|pvt|ltd|limited|technologies|solutions|systems|labs|hospital|name|current|preferred|location|designation|notice|period|company|total|mobile)$/i;
+const LIST_HEADING = /^(?:(?:technical|key|core|soft|it)\s+)?(?:skills?|competenc\w*|languages(?:\s+known)?|certifications?|hobbies|interests|strengths)\s*:?$/i;
+const OTHER_HEADING = /^(?:(?:professional|work|profile|career)\s+)?(?:summary|objective|profile|experience|education|projects?|contact(?:\s+details)?|personal\s+(?:details|information))\s*:?$/i;
+
+/**
+ * Which of the top lines is the name. A two-column resume flattens with its sidebar first, so "REST APIs" under
+ * SKILLS came before the person. In order: a line the email address agrees with; one outside a list section; one
+ * with a job title or contact details right under it; the first. Two words or more are preferred over one.
+ */
+function nameLine(lines, email) {
+  let inList = false;
+  const found = [];
+  lines.slice(0, 30).forEach((line, i) => {
+    if (LIST_HEADING.test(line)) { inList = true; return; }
+    if (OTHER_HEADING.test(line)) { inList = false; return; }
+    if (!isPersonName(line) || line.split(' ').some((w) => NOT_NAME_WORD.test(w))) return;
+    found.push({ line, inList, many: line.split(' ').length >= 2,
+      followed: /@|\d{10}|\b(?:developer|engineer|manager|analyst|nurse|executive|consultant|designer)\b/i.test(lines.slice(i + 1, i + 3).join(' ')) });
+  });
+  const local = String(email || '').split('@')[0].toLowerCase();
+  const agrees = (f) => local && f.line.toLowerCase().split(/[^a-z]+/).some((w) => w.length >= 3 && local.includes(w));
+  const many = found.filter((f) => f.many);
+  const pool = many.length ? many : found;
+  const pick = pool.find(agrees) || pool.find((f) => !f.inList) || pool.find((f) => f.followed) || pool[0];
+  return pick ? pick.line : null;
+}
+
 function nameFrom(text, email) {
-  const lines = String(text).split('\n').map(clean).filter(Boolean);
+  /* a tab is a table cell's edge: "2018<tab>Sneha Iyer" is two lines, not one */
+  const lines = String(text).split(/[\n\t]/).map(clean).filter(Boolean);
 
   const labelled = firstMatch(text,
     /(?:^|\n)[ \t]*(?:candidate\s*name|full\s*name|name)[ \t]*(?:[:\-\u2013][ \t]*|[ \t]{2,})([^\n]+)/i);
@@ -405,10 +434,8 @@ function nameFrom(text, email) {
   /* Twenty lines, and a name of two or more words is preferred over a
      lone word anywhere above it - a sidebar heading the blocklist has
      not heard of is one word far more often than it is three. */
-  const top = lines.slice(0, 20).filter(isPersonName);
-  const multi = top.find((l) => l.split(' ').length >= 2);
-  if (multi) return { name: titleCaseName(multi), suggestion: null };
-  if (top.length) return { name: titleCaseName(top[0]), suggestion: null };
+  const found = nameLine(lines, email);
+  if (found) return { name: titleCaseName(found), suggestion: null };
 
   /* Nothing in the document. Offer the email, as a question. */
   if (email) {
@@ -494,11 +521,15 @@ function cityIn(line) {
   return best ? best.replace(/(^|\s)([a-z])/g, (_, sp, ch) => sp + ch.toUpperCase()) : null;
 }
 
+const PREFERRED_PLACE = /\b(?:preferred|desired)[ \t]*(?:job[ \t]*|work[ \t]*)?(?:locations?|city|cities)\b(?:[ \t]*[:\-–]?[ \t]*\n+[^\n|]*|[^\n|]*)/gi;
+
 function findLocation(text, which) {
   const preferred = which === 'preferred';
   const labels = preferred
     ? 'preferred\\s*(?:job)?\\s*locations?|preferred\\s*city|desired\\s*location'
     : 'current\\s*location|present\\s*address|permanent\\s*address|address|location|based\\s*(?:in|at)|city';
+  /* "Preferred Location: Pune" is not where they are now: it is left out before the current city is looked for. */
+  if (!preferred) text = String(text).replace(PREFERRED_PLACE, '');
   const v = labelledValue(text, LABELLED(labels, '[^\\n]{0,120}'));
 
   if (v) {
@@ -541,15 +572,20 @@ function findLocation(text, which) {
   return null;
 }
 
-const DEGREE = /\\b(Ph\\.?D|M\\.?Tech|M\\.?E\\b|M\\.?S\\b|MBA|MCA|M\\.?Sc|M\\.?Com|M\\.?A\\b|B\\.?Tech|B\\.?E\\b|B\\.?Sc|BCA|B\\.?Com|B\\.?A\\b|Diploma|Intermediate|Graduat\\w+|Post\\s*Graduat\\w+)\\b/i;
+const DEGREE = /\b(?:Ph\.?\s?D|MBBS|M\.?Tech|MBA|MCA|M\.?Sc|M\.?Com|M\.?Pharm|B\.?Tech|B\.?Sc|BCA|BBA|B\.?Com|B\.?Pharm|Diploma|Intermediate|Post\s*Graduat\w+|Graduat\w+)\b/i;
+/* The two-letter degrees are capitals, or they are the words "be", "me" and "ma"; "MS Excel" is not a degree. Only
+   read on a qualification line or inside the education section. */
+const SHORT_DEGREE = /\b(?:B\.E\.?|M\.E\.?|M\.S\.?|B\.A\.?|M\.A\.?|BE|ME|MS|BA|MA)(?![A-Za-z])(?!\s*(?:Office|Excel|Word|Power))/;
 
 function findQualification(text, sections) {
   const labelled = labelledValue(text, LABELLED('highest\\s*qualification|qualification', '[^\\n]{0,60}'));
   // "Qualification / Institution" is the header row of an education table;
   // taking it literally reported the candidate's degree as "Institution".
-  if (labelled && DEGREE.test(labelled)) return labelled;
+  if (labelled && (DEGREE.test(labelled) || SHORT_DEGREE.test(labelled))) return labelled;
   const edu = sections.education || '';
-  const m = new RegExp(DEGREE.source + '[^\\n,]{0,40}', 'i').exec(edu || text);
+  const rest = '[^\\n,]{0,40}';
+  const m = new RegExp(DEGREE.source + rest, 'i').exec(edu || text)
+    || (edu ? new RegExp(SHORT_DEGREE.source + rest).exec(edu) : null);
   return m ? clean(m[0]) : null;
 }
 
@@ -718,6 +754,38 @@ function findEmploymentPiped(src) {
   return rows;
 }
 
+/**
+ * Three lines per job: "Backend Developer" / "Orchid Software Pvt Ltd" / "Jul 2021 - Present" (title and company in
+ * either order). Believed only when one of the two lines is plainly the company or plainly the job title.
+ */
+const COMPANY_SUFFIX = /\b(?:pvt|private|ltd|limited|llp|inc|corp|hospitals?|clinic|technologies|solutions|systems|labs)\b/i;
+function findEmploymentStacked(src) {
+  const lines = String(src || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const heading = (l) => l && l.length <= 80 && !/^[•●▪*\u2022\u25aa\u25cf-]/.test(l) && !/[.;|]$|\|/.test(l)
+    && !ACTION_START.test(l) && !LABEL_WORDS.test(l) && !SECTION_HEADING.test(l) && !DATE_RANGE.test(l);
+  const found = [];
+  for (let i = 2; i < lines.length && found.length < 12; i++) {
+    const m = DATE_RANGE.exec(lines[i]);
+    if (!m || lines[i].replace(m[0], '').replace(/[()|,\s–—-]/g, '').length > 20) continue;
+    const a = lines[i - 2]; const b = lines[i - 1];
+    if (!heading(a) || !heading(b)) continue;
+    let company = null;
+    if (COMPANY_SUFFIX.test(a) !== COMPANY_SUFFIX.test(b)) company = COMPANY_SUFFIX.test(a) ? a : b;
+    else if (TITLE_WORDS.test(a) !== TITLE_WORDS.test(b)) company = TITLE_WORDS.test(a) ? b : a;
+    if (!company) continue;
+    const title = company === a ? b : a;
+    const comma = company.split(/\s*,\s*/);                       // "Acme Pvt Ltd, Hyderabad"
+    if (comma.length > 1 && COMPANY_SUFFIX.test(comma[0])) company = comma[0];
+    found.push({ at: i, row: { company: clean(company).slice(0, 120), title: clean(title).slice(0, 120), period: clean(m[0]) } });
+  }
+  return found.map(({ at, row }, n) => {
+    const to = n + 1 < found.length ? found[n + 1].at - 2 : lines.length;
+    const details = clean(lines.slice(at + 1, to)
+      .map((l) => l.replace(/^[\s•*\u2022\u25aa\u25cf-]+/, '').replace(/[.;]\s*$/, '')).join('; ')).slice(0, 700);
+    return details ? { ...row, details } : row;
+  });
+}
+
 /* ------------------------------------------------------------------ *
  * TOTAL EXPERIENCE, from the jobs' own dates
  * ------------------------------------------------------------------ */
@@ -762,6 +830,8 @@ function findEmployment(sections) {
   const src = sections.experience || '';
   const piped = findEmploymentPiped(src);
   if (piped.length) return piped;
+  const stacked = findEmploymentStacked(src);
+  if (stacked.length) return stacked;
   const rows = [];
   const re = /^[\s•*-]*([A-Z][\w&.,'()\- ]{2,60}?)\s*(?:[—–|,-]{1,2}|\bat\b)\s*([\w&.,'()\/\- ]{2,60}?)\s*(?:\(([^)]{4,40})\))?\s*$/gm;
   let m;
@@ -851,7 +921,8 @@ const NOT_A_SKILL = new RegExp(
   + '|email|e-?mail|mobile|phone|contact|address|location|nationality'
   + '|gender|marital\\s*status|languages?\\s*known|passport'
   + "|father[’']?s?\\s*name|mother[’']?s?\\s*name|linked\\s*in|github"
-  + '|total\\s*experience|experience|willing\\s*to\\s*relocate)\\b\\s*[:\\-]',
+  + '|total\\s*experience|experience|willing\\s*to\\s*relocate'
+  + '|preferred\\s*(?:job\\s*|work\\s*)?(?:locations?|city)|desired\\s*location|designation|company)\\b\\s*[:\\-]',
   'i');
 
 /*
@@ -1530,8 +1601,12 @@ function contactIn(text, all) {
   return { value: null, ambiguous: true };
 }
 
+/* A two-column table out of a PDF is "Current Designation Staff Nurse": the label and its value with only a space
+   between. The colon is put back, so the value is read and the label is not saved as part of it. */
+const TABLE_LABEL = /^([ \t]*(?:current[ \t]+(?:designation|company|employer|location|ctc|salary)|preferred[ \t]+(?:job[ \t]+)?location|expected[ \t]+(?:ctc|salary)|notice[ \t]+period|total[ \t]+experience|relevant[ \t]+experience|date[ \t]+of[ \t]+birth))[ \t]+(?![:\-–])(?!(?:current|preferred|expected|notice|total|relevant|date)\b)(?=\S)/gim;
+
 export function extractFields(text) {
-  const t = String(text || '');
+  const t = String(text || '').replace(TABLE_LABEL, '$1: ');
   if (!t.trim()) return { fields: {}, found: 0 };
 
   const sections = splitSections(t);
