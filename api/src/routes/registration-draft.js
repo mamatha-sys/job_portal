@@ -370,6 +370,7 @@ export default function registrationDraftRoutes() {
       'If you did not try to register on TeamLink, you can ignore this email.';
     const sent = await providers.email.send({
       to: email,
+      purpose: 'otp',
       subject: `TeamLink verification code: ${code}`,
       text,
       html: `<p>Your TeamLink verification code is</p><p style="font-size:24px;font-weight:700;letter-spacing:4px">${code}</p>` +

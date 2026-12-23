@@ -22,6 +22,7 @@
  */
 import { withUser } from '../db.js';
 import { providers } from './providers.js';
+import { emailCapacity } from './ledger.js';
 import { recordMessage, PRIMARY } from '../whatsapp/numbers.js';
 
 /* The engine identity: the queue belongs to the system, not to whoever
@@ -177,6 +178,8 @@ async function deliver(row) {
       html: row.channel === 'email' ? htmlOf(row.body) : undefined,
       templateId: row.template_id || undefined,
       vars: { message: row.body, subject: row.subject || '' },
+      type: 'bulk',
+      defer: 'caller',   // over the hourly email limit the row stays queued here
     });
   } catch (err) {
     return { status: 'failed', provider: row.channel, error: err.message };
@@ -198,8 +201,9 @@ function htmlOf(text) {
  * useful in the log rather than "done".
  */
 export async function drainQueue({ limit = 20 } = {}) {
+  const emailRoom = (await emailCapacity('bulk')) > 0;   // asked before the claim: never a query inside a query
   const claimed = await withUser(ENGINE, async (c) => (await c.query(
-    `select * from message_log_claim($1)`, [limit])).rows);
+    `select * from message_log_claim_open($1,$2)`, [limit, emailRoom])).rows);
   if (!claimed.length) return { claimed: 0 };
 
   const tally = { claimed: claimed.length, sent: 0, failed: 0, notConfigured: 0 };
@@ -210,12 +214,14 @@ export async function drainQueue({ limit = 20 } = {}) {
        statuses this table allows. `not_configured` stays distinct from
        `failed`: one is a deployment that has not set a key, the other is
        a message that was refused. */
-    const status = out.status === 'sent' || out.status === 'delivered' ? 'sent'
+    const status = out.deferred ? 'queued'
+      : out.status === 'sent' || out.status === 'delivered' ? 'sent'
       : out.status === 'not_configured' ? 'not_configured'
       : out.status === 'skipped_test_address' ? 'skipped_no_contact'
       : 'failed';
 
     if (status === 'sent') tally.sent += 1;
+    else if (status === 'queued') tally.deferred = (tally.deferred || 0) + 1;
     else if (status === 'not_configured') tally.notConfigured += 1;
     else tally.failed += 1;
 

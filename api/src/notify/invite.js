@@ -237,6 +237,8 @@ export async function resendCredentials(candidate, opts = {}) {
       try {
         result = await providers[channel].send({
           to,
+          type: 'login',
+          defer: 'never',   // the password is kept only if the message really left now
           vars: {
             to_name: candidate.name,
             candidate_name: candidate.name,

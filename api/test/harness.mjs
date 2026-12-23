@@ -138,6 +138,8 @@ export function applyTestEnv(dbUrl, extra = {}) {
     // directly keep working; interview-photo-verification.test.mjs switches it on and tests the requirement.
     INTERVIEW_PHOTO_VERIFICATION: 'off',
     RATE_LIMIT_MAX: '100000',
+    // 0175: suites send far more mail in an hour than the portal's limit allows; delivery-monitor.test.mjs sets its own
+    PORTAL_MAIL_HOURLY_CAP: '100000',
     // All three delivery states are exercised:
     //   sms       -> a mock provider that answers 200        => 'sent'
     //   whatsapp  -> a host that never answers               => 'failed'

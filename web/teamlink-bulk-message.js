@@ -451,7 +451,7 @@
         + '<div class="tlbm-res-g">'
         + tile('Queued', queued.queued, '')
         + tile('Skipped', queued.skipped, 'no ' + esc(queued.skippedFor))
-        + tile('Not contacted', queued.blocked, 'opted out')
+        + tile('Not contacted', (queued.blocked || 0) + (queued.optedOut || 0), 'opted out')
         + (queued.held ? tile('Held by others', queued.held, 'another recruiter') : '')
         + (queued.warned ? tile('Contacted by others', queued.warned, 'not included') : '')
         + (queued.notLooking ? tile('Not looking', queued.notLooking, 'not included') : '')

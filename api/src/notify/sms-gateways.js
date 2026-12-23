@@ -76,6 +76,12 @@ export async function sendViaGateway(p) {
       const form = new URLSearchParams({ To: to, Body: String(p.text || vars.join(' ')) });
       /* a number is sent as +E.164, an alphanumeric sender id as written */
       form.set('From', /^\d{6,}$/.test(sender) ? `+${sender}` : sender);
+      /* 0175: Twilio reports delivered / failed here (needs a public https PUBLIC_ORIGIN) */
+      const reportKey = process.env.DELIVERY_REPORT_SECRET;
+      const origin = String(process.env.PUBLIC_ORIGIN || '').replace(/\/$/, '');
+      if (reportKey && origin.startsWith('https://')) {
+        form.set('StatusCallback', `${origin}/api/delivery-reports/sms/twilio?key=${encodeURIComponent(reportKey)}`);
+      }
       const auth = Buffer.from(`${p.twilioSid}:${p.apiKey}`).toString('base64');
       const res = await call(`${TWILIO_URL()}/Accounts/${encodeURIComponent(p.twilioSid)}/Messages.json`, {
         headers: { authorization: `Basic ${auth}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() });

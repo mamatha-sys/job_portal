@@ -59,6 +59,7 @@ export async function sweepInterviewDeadlines() {
     if (!event) continue;
 
     let ok = false;
+    let accepted = false;
     try {
       const res = await dispatchEvent(SWEEP_SESSION, event, {
         applicationId: row.application_id,
@@ -71,13 +72,15 @@ export async function sweepInterviewDeadlines() {
       // set either way, and the delivery log records what actually
       // happened on each channel.
       ok = !res.error;
+      accepted = ok && Object.values(res.delivery_status || {}).some((s) => s === 'sent' || s === 'delivered');
     } catch (err) {
       console.error(`[notify] ${event} for ${row.application_id} failed:`, err.message);
     }
 
     if (ok) {
-      out.sent++;
-      out.kinds[row.kind] = (out.kinds[row.kind] || 0) + 1;
+      /* the mark is set either way (above); only a message a channel took is counted as sent */
+      if (accepted) { out.sent++; out.kinds[row.kind] = (out.kinds[row.kind] || 0) + 1; }
+      else out.failed++;
       await withUser(SWEEP_SESSION, (c) =>
         c.query(`select ai_interview_reminder_sent($1,$2)`, [row.application_id, row.kind]))
         .catch((err) => console.error('[notify] could not mark a reminder sent:', err.message));

@@ -1502,7 +1502,8 @@ export default function candidateRoutes() {
          reported as unreachable rather than silently dropped. */
       const rows = await withUser(req.session, async (c) => (await c.query(
         `select id, name, email, phone, title, preferred_role, location,
-                current_company, notice_period, do_not_contact, availability_status
+                current_company, notice_period, do_not_contact, availability_status,
+                email_opt_in, sms_opt_in
            from candidates where id = any($1)`, [b.candidateIds])).rows);
 
       /* The hold rules, asked of the database for every candidate in the
@@ -1532,6 +1533,7 @@ export default function candidateRoutes() {
       const blocked = [];
       const cooldown = [];    // 0118: skipped - another recruiter contacted them inside the cooldown
       const channelOf = b.channel;
+      const optedOut = [];    // 0175: switched email / SMS off in their own settings
 
       for (const cand of rows) {
         /* "Stop contacting me" is honoured here as it is everywhere
@@ -1541,6 +1543,11 @@ export default function candidateRoutes() {
         if (cand.do_not_contact) {
           blocked.push({ id: cand.id, name: cand.name,
                          reason: 'asked not to be contacted' });
+          continue;
+        }
+
+        if ((b.channel === 'email' && cand.email_opt_in === false) || (b.channel === 'sms' && cand.sms_opt_in === false)) {
+          optedOut.push({ id: cand.id, name: cand.name, reason: `opted out of ${b.channel === 'sms' ? 'SMS' : 'email'}` });
           continue;
         }
 
@@ -1623,6 +1630,8 @@ export default function candidateRoutes() {
         queued: queued.length,
         skipped: skipped.length,
         blocked: blocked.length,
+        optedOut: optedOut.length,
+        optedOutCandidates: optedOut.slice(0, 50),
         unreachable: unreachable.length,
         /* 0118: who was left out because somebody else contacted them
            inside the cooldown, and who. */
@@ -1661,7 +1670,9 @@ export default function candidateRoutes() {
       const by = {};
       rows.forEach((x) => { by[x.status] = x.n; });
       const total = rows.reduce((a, x) => a + x.n, 0);
-      const done = (by.sent || 0) + (by.failed || 0) + (by.not_configured || 0)
+      /* "sent" here = the provider took it, whatever a delivery report said since (0175) */
+      const accepted = (by.sent || 0) + (by.delivered || 0) + (by.read || 0);
+      const done = accepted + (by.failed || 0) + (by.not_configured || 0)
                  + (by.skipped_no_contact || 0);
 
       const failures = ((by.failed || 0) + (by.not_configured || 0))
@@ -1675,7 +1686,8 @@ export default function candidateRoutes() {
       res.json({
         batchId: req.params.batchId,
         total,
-        sent: by.sent || 0,
+        sent: accepted,
+        delivered: (by.delivered || 0) + (by.read || 0),
         failed: by.failed || 0,
         notConfigured: by.not_configured || 0,
         skipped: by.skipped_no_contact || 0,

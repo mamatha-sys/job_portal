@@ -649,6 +649,7 @@ export default function authRoutes() {
       const { emailProvider } = await import('../notify/providers.js');
       const sent = await emailProvider.send({
         to: issued.email,
+        purpose: 'password_reset',
         subject: 'Reset your TeamLink password',
         text: [
           greeting,

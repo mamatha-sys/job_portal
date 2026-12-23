@@ -68,7 +68,7 @@ export async function sendJoiningReminders() {
 
     for (const row of rows) {
       try {
-        await dispatchEvent(ENGINE, 'JOINING_REMINDER', {
+        const res = await dispatchEvent(ENGINE, 'JOINING_REMINDER', {
           applicationId: row.application_id,
           candidateId: row.candidate_id,
           jobId: row.job_id,
@@ -76,14 +76,16 @@ export async function sendJoiningReminders() {
           ctc: row.ctc == null ? undefined : String(row.ctc),
         });
 
+        const accepted = Object.values((res && res.delivery_status) || {}).some((s) => s === 'sent' || s === 'delivered');
+
         // Recorded on the application's own timeline, which is what
         // stops it being sent twice and lets a recruiter see it went.
         await withUser(ENGINE, (c) => c.query(
           `select app_event($1,$2,$3,$4,'system','{}'::jsonb)`,
           [row.application_id, row.candidate_id, `notify.${w.key}`,
-           `Joining reminder sent ${w.label}`]));
+           accepted ? `Joining reminder sent ${w.label}` : `Joining reminder ${w.label}: no email or message could be sent`]));
 
-        out.sent++;
+        if (accepted) out.sent++; else out.failed++;
       } catch (err) {
         out.failed++;
         console.error(`[joining] ${row.application_id} failed:`, err.message);

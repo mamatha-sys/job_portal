@@ -28,6 +28,7 @@ import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { sendViaGateway } from './sms-gateways.js';
 import { refreshHostIntegrations, hostSmsActive, sendSmsViaHost } from './host-integrations.js';
+import { sendRecorded, drainOutbox } from './ledger.js';
 
 const NOT_CONFIGURED = (provider, hint) => ({
   status: 'not_configured', provider, error: hint,
@@ -314,8 +315,18 @@ export const emailProvider = {
     || emailjsReady().ready
     || (config.emailFrom && config.emailApiKey)),
 
-  async send({ to, subject, html, text, vars, templateId, headers }) {
+  /* every send goes through the ledger (0175), which also holds portal email to its hourly limit */
+  async send(args) {
     await refreshHostIntegrations(); // TeamLink Administration > Integrations, when it supplies this channel (at most once a minute)
+    return sendRecorded('email', args, {
+      transmit: (a) => this.transmit(a),
+      attemptable: !!(this.configured() && args.to && !isReservedTestAddress(args.to)),
+      reportable: emailReportable,
+    });
+  },
+
+  /* the hand-over itself; only send() and the waiting queue call it */
+  async transmit({ to, subject, html, text, vars, templateId, headers }) {
     if (!this.configured()) {
       const ejs = emailjsReady();
       return NOT_CONFIGURED('email',
@@ -413,8 +424,12 @@ export const smsProvider = {
   /* (2026-11-23) or by TeamLink Administration > Integrations while the portal's own SMS channel is not connected
      (host-integrations.js: TeamLink's gateway sends each message with its own DLT templates). */
   configured: () => !!(hostSmsActive() || (config.smsApiKey && (config.smsApiUrl || config.smsGateway))),
-  async send({ to, text, purpose, vars }) {
+  async send(args) {
     await refreshHostIntegrations();
+    return sendRecorded('sms', args, { transmit: (a) => this.transmit(a), reportable: smsReportable });
+  },
+
+  async transmit({ to, text, purpose, vars }) {
     if (!this.configured()) {
       return NOT_CONFIGURED('sms', 'SMS_API_KEY / SMS_API_URL are not set');
     }
@@ -460,6 +475,26 @@ export const smsProvider = {
     }
   },
 };
+
+/* ------------------------------------------------------------------ *
+ * can a delivery report ever come? (0175) SMTP and EmailJS send none.
+ * ------------------------------------------------------------------ */
+function emailReportable(result) {
+  return result.provider === 'email' && !smtpReady() && !!process.env.RESEND_WEBHOOK_SECRET;
+}
+function smsReportable(result) {
+  /* TeamLink's own record is asked (ledger.pollSmsStatus); a portal provider calls /api/delivery-reports with the secret */
+  if (result.provider === 'teamlink-sms' || result.provider === 'teamlink-dlt-login') return true;
+  return result.provider === 'sms' && !!process.env.DELIVERY_REPORT_SECRET;
+}
+
+/** Email that was waiting for the hourly limit. */
+export const drainMailOutbox = () => drainOutbox({ transmit: (a) => emailProvider.transmit(a), reportable: emailReportable });
+export function startMailOutboxSweep() {
+  const timer = setInterval(() => { drainMailOutbox().catch((err) => console.error('[mail-outbox]', err.message)); }, 60_000);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
 
 /* ------------------------------------------------------------------ *
  * IVR — an automated call

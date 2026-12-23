@@ -39,7 +39,7 @@
     { key: 'users', label: 'Users', icon: '👥', tabs: [['users', 'Users']] },
     { key: 'recruiters', label: 'Recruiters & Teams', icon: '🧑‍💼', tabs: [['recruiters', 'Recruiters'], ['teams', 'Teams']] },
     { key: 'jobs', label: 'Jobs', icon: '💼', tabs: [['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interviews'], ['quick-filters', 'Quick Filters'], ['job-match', 'Job Match Emails']] },
-    { key: 'reports', label: 'Reports & Audit Log', icon: '📊', tabs: [['reports', 'Reports'], ['analytics', 'Analytics'], ['audit-log', 'Audit Log']] },
+    { key: 'reports', label: 'Reports & Audit Log', icon: '📊', tabs: [['reports', 'Reports'], ['analytics', 'Analytics'], ['audit-log', 'Audit Log'], ['delivery-monitor', 'Delivery Monitor']] },
     { key: 'availability', label: 'Availability', icon: '🟢', tabs: [['availability', 'Availability']] },
     { key: 'job-sources', label: 'Job Sources', icon: '🌐', tabs: [['job-sources', 'Job Sources']] },
     { key: 'integrations', label: 'Integrations', icon: '🔌', tabs: [['integrations', 'Integrations'], ['email-import', 'Naukri & Shine Email Import'], ['ai-settings', 'AI Settings'], ['notification-settings', 'Notification Settings']] },

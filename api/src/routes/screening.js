@@ -358,7 +358,8 @@ export default function screeningRoutes() {
     }
     const notVisible = body.applicationIds.filter((x) => !visible.some((v) => v.id === x));
     notVisible.forEach((x) => results.push({ applicationId: x, skipped: 'not found' }));
-    res.json({ sent: results.filter((x) => x.delivery_status).length, results });
+    const accepted = (x) => Object.values(x.delivery_status || {}).some((s) => s === 'sent' || s === 'delivered');
+    res.json({ sent: results.filter(accepted).length, results });
   }));
 
   /* ---------------- the no-password link ---------------- */

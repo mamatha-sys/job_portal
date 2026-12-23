@@ -108,6 +108,9 @@ import { startCandidateMatch } from './notify/candidate-match.js';
 import jobPublishingRoutes, { publishingJobHooks, publishingPublicRoutes } from './routes/job-publishing.js';
 import integrationChannelRoutes from './routes/integration-channels.js';
 import { loadChannelOverlay } from './notify/channel-config.js';
+/* 0175: email / SMS delivery ledger, reports, and the hourly-limit queue. */
+import deliveryMonitorRoutes, { deliveryReportPublicRoutes } from './routes/delivery-monitor.js';
+import { startMailOutboxSweep } from './notify/providers.js';
 import { startPublishingSweep } from './publishing/service.js';
 
 /*
@@ -151,6 +154,7 @@ function startBackgroundWork(logger) {
     backgroundStops.push(startJoiningSweep());
     backgroundStops.push(startProfileNudgeSweep());
     backgroundStops.push(startBulkMessageSweep());
+    backgroundStops.push(startMailOutboxSweep());
     backgroundStops.push(startExternalSyncSweep());
     /* 0115: open external postings re-checked against their source, in
        small batches; only a confirmed removal closes one. */
@@ -349,7 +353,7 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
   /* The WhatsApp webhook is signed over the exact bytes Meta sent, so its raw body is kept (and only its). */
   app.use(express.json({
     limit: '1mb',
-    verify: (req, _res, buf) => { if (req.originalUrl && req.originalUrl.startsWith('/api/whatsapp-agent/webhook')) req.rawBody = buf; },
+    verify: (req, _res, buf) => { if (req.originalUrl && (req.originalUrl.startsWith('/api/whatsapp-agent/webhook') || req.originalUrl.startsWith('/api/delivery-reports/email'))) req.rawBody = buf; },
   }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
@@ -384,6 +388,7 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
   /* 0177: the job-match email's unsubscribe link. Ahead of the session and CSRF: a mail app's one-click POST has
      neither, and a signed-in reader's plain form must not be refused. The signed token is the authority. */
   app.use('/api', candidateMatchPublicRoutes());
+  app.use('/api', deliveryReportPublicRoutes());   // 0175: providers post here with a secret / signature, no session
   app.use(attachSession());
   /* HRMS single sign-on: a session opened from HRMS shares HRMS's
      inactivity timeout and logout (api/src/sso/hrms.js). */
@@ -450,6 +455,7 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
   app.use('/api', savedSearchRoutes());
   app.use('/api', savedJobAlertRoutes());
   app.use('/api', candidateMatchRoutes());
+  app.use('/api', deliveryMonitorRoutes());
   app.use('/api', pushRoutes());
   app.use('/api', careerAssistantRoutes());
   /* Before candidateRoutes: /candidates/search-appearances is a literal

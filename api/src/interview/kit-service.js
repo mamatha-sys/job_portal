@@ -454,7 +454,9 @@ export async function interviewScheduled(session, row, body = {}) {
   if (!row.application_id) return null;
   try {
     const out = await sendInterviewMessage(row.id, 'scheduled', { withKit: fields.sendKit !== false });
-    return { event: 'INTERVIEW_SCHEDULED', delivery_status: out.delivery_status, prepKit: fields.sendKit !== false ? 'sent' : 'held' };
+    const accepted = Object.values(out.delivery_status || {}).some((s) => s === 'sent' || s === 'delivered');
+    return { event: 'INTERVIEW_SCHEDULED', delivery_status: out.delivery_status,
+      prepKit: fields.sendKit === false ? 'held' : accepted ? 'sent' : 'not_sent' };
   } catch (err) {
     console.error('[prep-kit] the scheduled message failed:', err.message);
     return { event: 'INTERVIEW_SCHEDULED', error: 'dispatch_failed', delivery_status: {} };

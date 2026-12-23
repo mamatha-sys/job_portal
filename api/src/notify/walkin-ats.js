@@ -456,8 +456,9 @@ export async function sendReschedule(id, { now = Date.now() } = {}) {
     const msg = buildCandidateMessage('reschedule', { job: ctx.job, ref: ctx.ref, name: ctx.cand.name, details: newD, changes });
     const r = await deliverToCandidate(ctx, 'reschedule', key, msg, { now, retry });
     const st = Object.values(r);
+    /* "told" = a channel (the portal notice included) took it; not configured / skipped is not being told */
     if (st.includes('failed')) failed += 1;
-    else if (st.length) delivered += 1;
+    else if (st.includes('sent') || st.includes('delivered')) delivered += 1;
   }
   if (retry) {
     // what is still failed after this attempt, across everybody
