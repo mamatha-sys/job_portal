@@ -5932,7 +5932,8 @@ function aiInterviewCard(c){
   const score = (c.aiInterviewScore!=null) ? c.aiInterviewScore : (t && t.overall!=null ? t.overall : null);
   return `<div class="ai-card">
     <h3>${personCell(c)}<span class="tagai badge ${score==null?'badge-neutral':'badge-ai'}" style="margin-left:auto">${
-      score==null ? 'Not interviewed yet' : 'Score '+score+'/100'}</span></h3>
+      score!=null ? 'Score '+score+'/100'
+        : ((window.TL && window.TL.aiInterviews) || []).some(x=>x.candidateId===c.id && x.status==='completed') ? 'Needs review' : 'Not interviewed yet'}</span></h3>
     ${t? `
     <div class="kv">${t.competencies.map(k=>`<div class="item"><div class="k">${esc(k.name)}</div><div class="v">${k.score}/10</div></div>`).join('')}</div>
     <div class="transcript">${t.qa.map(x=>`<div class="tline q"><b>AI Interviewer</b>${esc(x.q)}</div><div class="tline a"><b>${esc(c.name.split(' ')[0])}</b>${esc(x.a)}</div>`).join('')}</div>
@@ -13800,7 +13801,12 @@ a.rec-nav-link{text-decoration:none}
     var score = (a && a.interviewScore != null) ? a.interviewScore
       : (a && a.aiInterview && a.aiInterview.score != null) ? a.aiInterview.score
       : (c && c.aiInterviewScore != null) ? c.aiInterviewScore : null;
-    if(score == null || score === '') return '';
+    if(score == null || score === ''){
+      // completed but not scored: say so, instead of showing nothing
+      var waiting = a && ((window.TL && window.TL.aiInterviews) || []).some(function(x){
+        return x.candidateId === a.candidateId && x.jobId === a.jobId && x.status === 'completed' && x.overallPercentage == null; });
+      return waiting ? '<span class="tl-ivscore mid" title="Interview done, not scored. Read the answers and decide.">\uD83C\uDF99 Needs review</span>' : '';
+    }
     var n = Math.round(Number(score));
     if(!isFinite(n)) return '';
     return '<span class="tl-ivscore '+(n>=80?'hi':n>=50?'mid':'lo')+'"'
@@ -27192,7 +27198,7 @@ table.data td .tl-af b{white-space:normal}
       +'<div class="item"><div class="k">Status</div><div class="v" style="font-size:13px">'+esc2(simpleStatus(rec.stage))+'</div></div>'
       +'<div class="item"><div class="k">Resume Score</div><div class="v"><span class="score '+scoreCls(rec.resumeScore)+'">'+(rec.resumeScore!=null?rec.resumeScore+'%':'—')+'</span></div></div>'
       +'<div class="item"><div class="k">AI Match Score — Simulated</div><div class="v"><span class="score '+scoreCls(rec.matchScore)+'">'+(rec.matchScore!=null?rec.matchScore+'%':'—')+'</span></div></div>'
-      +'<div class="item"><div class="k">AI Interview Score — Simulated</div><div class="v"><span class="score '+scoreCls(ai.score)+'">'+(ai.score!=null?ai.score+'%':'Pending')+'</span></div></div>'
+      +'<div class="item"><div class="k">AI Interview Score — Simulated</div><div class="v"><span class="score '+scoreCls(ai.score)+'">'+(ai.score!=null?ai.score+'%':ai.status==='completed'?'Needs review':'Pending')+'</span></div></div>'
       +'</div><div style="margin-top:14px">'+next+'</div></div></div>'
       +'<div class="panel"><div class="panel-head"><h2>Communication History</h2><span class="desc">All channels simulated</span></div><div class="panel-body pad0">'+commTable(rec)+'</div></div>'
       +'<div class="panel"><div class="panel-head"><h2>Application Timeline</h2></div><div class="panel-body"><div class="mini-timeline" style="flex-direction:column;align-items:stretch;gap:14px">'+(tl||'<div class="empty-note">No events yet.</div>')+'</div></div></div>'

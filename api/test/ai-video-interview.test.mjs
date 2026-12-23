@@ -405,6 +405,17 @@ test('finish: the server grades, the transcript carries the follow-ups, a late u
   assert.match(iv.transcript, /Follow-up: Thank you for being open\. How would you approach learning it\?/);
   assert.equal(iv.questions_answered, 5);
 
+  // No AI model here: the marks are keyword matches, so nothing is scored or shortlisted (0174).
+  assert.equal(f.body.aiInterview.overallPercentage, null);
+  assert.equal(f.body.aiInterview.contentScored, false);
+  assert.equal(f.body.recruiter.needsReview, true);
+  assert.equal(f.body.notify.scored, null, 'no score message goes to the candidate');
+  const moved = (await raw(`select stage, overall_score, ats_pushed_at from applications where id=$1`, [appA])).rows[0];
+  assert.equal(moved.stage, 'ai_interview_done');
+  assert.equal(moved.overall_score, null);
+  assert.equal(moved.ats_pushed_at, null);
+  assert.equal((await raw(`select count(*)::int as n from notifications where application_id=$1 and type='AI_SCORE_AVAILABLE'`, [appA])).rows[0].n, 0);
+
   // The last answer's upload may land just after the interview finished.
   const late = await candA.post(`/api/ai-interviews/${session.interviewId}/recordings`,
     recordingForm(webm(), { seq: session.questions[4].seq }));

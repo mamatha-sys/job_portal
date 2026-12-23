@@ -771,16 +771,17 @@
     return '<div class="tlig-sec"><h4>Answers</h4>'
       + '<table class="tlig-tbl"><thead><tr><th>#</th><th>Question and what was said</th><th>Relevance</th><th>Score</th></tr></thead><tbody>'
       + qs.map(function (q) {
+        var unscored = String(q.reviewReason || '').indexOf('Not scored') === 0;
         return '<tr><td>' + q.seq + '</td>'
           + '<td><div>' + esc(q.question) + '</div>'
           + '<div class="tlig-ev" style="margin-top:3px">' + (q.transcript ? esc(q.transcript) : '<i>No spoken answer</i>')
             + (q.timedOut ? ' <b>· time ran out</b>' : '') + '</div>'
-          + (q.reason ? '<div class="tlig-ev" style="margin-top:3px">' + esc(q.reason) + '</div>' : '')
+          + (q.reason && !unscored ? '<div class="tlig-ev" style="margin-top:3px">' + esc(q.reason) + '</div>' : '')
           + (q.needsReview ? '<div class="tlig-ev" style="color:#8a5a12;margin-top:3px">Please review: ' + esc(q.reviewReason || 'flagged') + '</div>' : '')
           + (q.lowTranscriptConfidence && !q.needsReview ? '<div class="tlig-ev" style="color:#8a5a12;margin-top:3px">Low transcription confidence — please listen to the recording.</div>' : '')
           + '</td>'
-          + '<td>' + esc(CLS[q.relevanceClass] || '—') + '</td>'
-          + '<td>' + (q.score == null ? '—' : Math.round(q.score) + '/' + q.maxScore) + '</td></tr>';
+          + '<td>' + esc(unscored ? '—' : CLS[q.relevanceClass] || '—') + '</td>'
+          + '<td>' + (unscored ? 'Needs review' : q.score == null ? '—' : Math.round(q.score) + '/' + q.maxScore) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
 
@@ -996,7 +997,7 @@
               + (x.suspensionQuestionNo ? ' <span class="tlig-ev">Q' + x.suspensionQuestionNo + ' · ' + (x.detectionCount || 0) + '×</span>' : '')
               + '</td>'
             + '<td>' + (x.attemptNumber || 1) + '</td>'
-            + '<td>' + (x.overallPercentage == null ? '—' : Math.round(x.overallPercentage) + '%')
+            + '<td>' + (x.overallPercentage == null ? (x.status === 'completed' ? 'Needs review' : '—') : Math.round(x.overallPercentage) + '%')
               + (x.answersToReview ? ' <span class="tlig-ev">' + x.answersToReview + ' to review</span>' : '') + '</td>'
             + '<td>' + (x.retakeBlocked ? 'Blocked' : x.retakeAvailableAt ? when(x.retakeAvailableAt) : (x.status === 'suspended' ? 'With recruiter' : '—')) + '</td>'
             + '<td>' + when(x.suspendedAt || x.completedAt) + '</td>'

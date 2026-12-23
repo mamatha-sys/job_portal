@@ -993,6 +993,17 @@ export default function aiInterviewRoutes() {
       })),
     });
 
+    /* Without a model the marks are keyword matches: they are not a score. No overall is stored
+       (so nothing shortlists, exports or quotes it); the recruiter reads the answers. */
+    if (graded.engine === 'rules') {
+      Object.assign(graded, { technical: null, behavioral: null, communication: null, overall: null,
+        jdRelevance: null, resumeRelevance: null, contentScored: false,
+        feedback: 'Needs recruiter review: this interview was not scored by an AI model.' });
+      graded.perQuestion = graded.perQuestion.map((p) => ({ ...p, needsReview: true,
+        reviewReason: ['Not scored: please read the answer.', p.reviewReason].filter(Boolean).join(' ') }));
+    }
+    const unscored = graded.overall == null;
+
     const saved = await withUser(req.session, async (c) => {
       // Every number here was computed by evaluate() from the stored
       // transcripts. Nothing the browser sent reaches this call.
@@ -1033,7 +1044,7 @@ export default function aiInterviewRoutes() {
          `Your AI interview for ${title} has been completed and submitted for review.`,
          loaded.iv.job_id, loaded.iv.application_id, req.session.profileId,
          JSON.stringify({ aiInterviewId: loaded.iv.id })]);
-      await c.query(
+      if (!unscored) await c.query(
         `select notify_create($1,$2,'candidate','AI_SCORE_AVAILABLE',$3,$4,$5,$6,$7,null,$8)`,
         [newId('ntf'), req.session.profileId, 'AI Interview Result',
          `Your AI interview for ${title} scored ${graded.overall}% overall.`,
@@ -1060,9 +1071,10 @@ export default function aiInterviewRoutes() {
     let recorded = null;
     if (saved.application_id) {
       try {
-        recorded = await withUser(req.session, async (c) => (await c.query(
-          `select ai_interview_recorded($1,$2) as out`,
-          [saved.application_id, saved.overall_percentage])).rows[0].out);
+        recorded = await withUser(req.session, async (c) => (await (unscored
+          ? c.query(`select ai_interview_needs_review($1) as out`, [saved.application_id])
+          : c.query(`select ai_interview_recorded($1,$2) as out`,
+            [saved.application_id, saved.overall_percentage]))).rows[0].out);
       } catch (err) {
         // The interview itself is saved and scored either way; failing
         // to announce it must not lose it.
@@ -1081,7 +1093,7 @@ export default function aiInterviewRoutes() {
       questionsAsked: saved.questions_asked,
       questionsAnswered: saved.questions_answered,
     });
-    const scored = await dispatchEvent(req.session, 'AI_SCORE_AVAILABLE', {
+    const scored = unscored ? null : await dispatchEvent(req.session, 'AI_SCORE_AVAILABLE', {
       applicationId: saved.application_id,
       overall: Math.round(Number(saved.overall_percentage || 0)),
       technical: Math.round(Number(saved.technical_score || 0)),
