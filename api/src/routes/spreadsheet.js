@@ -513,7 +513,12 @@ export default function spreadsheetRoutes() {
       // The job roles this list is being imported FOR (one or several): interested people are put on each of them (and so reach the ATS);
       // nobody is contacted. ANY TeamLink job role may be chosen, not only the ones assigned to this recruiter: importing is sourcing for a role.
       /* 0173: which department the list is for (a BDE must say; anyone may) */
-      const poolDepartment = ['Education', 'Medical', 'Manufacturing'].includes(String(req.body?.poolDepartment || '')) ? String(req.body.poolDepartment) : null;
+      /* a department recruiter's list is their department's, whatever was sent (founder 2026-12-23) */
+      const ownDept = req.session.role === 'recruiter' ? await withUser(ENGINE, async (c) => (await c.query(
+        `select department from recruiters where id = $1 and department in ('Education', 'Medical', 'Manufacturing')`,
+        [req.session.profileId])).rows[0]?.department) : null;
+      const poolDepartment = ownDept
+        || (['Education', 'Medical', 'Manufacturing'].includes(String(req.body?.poolDepartment || '')) ? String(req.body.poolDepartment) : null);
       let jobIds = [];
       try {
         const raw = req.body?.jobIds;
@@ -545,6 +550,39 @@ export default function spreadsheetRoutes() {
 
       // The import runs as the CALLER: a recruiter importing a list is
       // subject to the same policies as everything else they do.
+      /*
+       * WHO IS ALREADY HERE, READ ONCE (founder 2026-12-23: Continue took very long). Looking the database up for every
+       * row read all the candidates again each time - minutes for a few thousand rows. The answers are the same as
+       * those lookups gave: by email or last ten phone digits, else a contactless profile by name plus company or place.
+       */
+      const byEmail = new Map(); const byPhone = new Map(); const bare = new Map(); const madeNow = new Set();
+      const tenOf = (v) => { const d = String(v || '').replace(/[^0-9]/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+      const lc = (v) => String(v || '').toLowerCase();
+      const know = (k) => {
+        if (k.email && !byEmail.has(lc(k.email))) byEmail.set(lc(k.email), k);
+        if (tenOf(k.phone) && !byPhone.has(tenOf(k.phone))) byPhone.set(tenOf(k.phone), k);
+        if (!k.email && !k.phone) { const n = lc(k.name); if (!bare.has(n)) bare.set(n, []); bare.get(n).push(k); }
+      };
+      const me = req.session.role === 'recruiter' ? req.session.profileId : null;
+      /* read by the engine: the row-by-row permission check costs seconds per thousand people. A recruiter is given
+         what they could see anyway - everybody but other people's private profiles. */
+      const sql = 'select id, name, email, phone, current_company, location, owner_recruiter_id from candidates';
+      const light = req.session.role === 'recruiter' || req.session.role === 'admin';
+      (await withUser(light ? ENGINE : req.session, async (e) => (await (light && me
+        ? e.query(`${sql} where not is_private or owner_recruiter_id = $1`, [me])
+        : e.query(sql))).rows)).forEach(know);
+      const findExisting = (email, phone, name, company, place) => {
+        const hit = (email && byEmail.get(email)) || (tenOf(phone) && byPhone.get(tenOf(phone)));
+        if (hit) return hit;
+        const same = (bare.get(lc(name)) || []).filter((k) => !k.email && !k.phone);
+        return same.find((k) => (company && lc(k.current_company) === lc(company)) || (place && lc(k.location) === lc(place)))
+          /* A bare name (no contact, company or place): the same file uploaded again must not make a second copy.
+             Only this recruiter's own equally bare profile, and never one made by this same import. */
+          || (!email && !phone && !company && !place
+            ? same.find((k) => !k.current_company && !k.location && (k.owner_recruiter_id || null) === me && !madeNow.has(k.id))
+            : undefined);
+      };
+
       await withUser(req.session, async (c) => {
         for (const [index, row] of rows.entries()) {
           // A row whose name and phone were typed into each other's column ("7095118830" | "Bhargavi"): put each back where it belongs.
@@ -626,41 +664,7 @@ export default function spreadsheetRoutes() {
            * this would be merging two people who each told us who they
            * are.
            */
-          const existing = (await c.query(
-            `select id, name, email, phone from candidates
-              where ($1 <> '' and lower(email) = $1)
-                 /*
-                  * The LAST TEN DIGITS, not the whole string.
-                  *
-                  * A Naukri export writes "+91 98450 00111" and the same
-                  * person may already be stored as "9845000111". Compared
-                  * whole, those are different numbers, and the import
-                  * created a second copy of somebody it was holding the
-                  * phone number of. Ten digits identify an Indian mobile
-                  * whatever precedes them.
-                  */
-                 or ($2 <> '' and length(regexp_replace($2, '[^0-9]', '', 'g')) >= 10
-                     and right(regexp_replace(coalesce(phone,''), '[^0-9]', '', 'g'), 10)
-                       = right(regexp_replace($2, '[^0-9]', '', 'g'), 10))
-              limit 1`, [email, phone])).rows[0]
-            || (await c.query(
-            `select id, name, email, phone from candidates
-              where lower(name) = lower($1)
-                and coalesce(email, '') = '' and coalesce(phone, '') = ''
-                and (
-                  ($2 <> '' and lower(coalesce(current_company, '')) = lower($2))
-                  or ($3 <> '' and lower(coalesce(location, '')) = lower($3))
-                )
-              limit 1`, [name, company, place])).rows[0]
-            /* A bare name (no contact, company or place): the same file uploaded again must not make a second copy.
-               Only this recruiter's own equally bare profile, and never one made by this same import. */
-            || (!email && !phone && !company && !place ? (await c.query(
-            `select id, name, email, phone from candidates
-              where lower(name) = lower($1) and coalesce(email, '') = '' and coalesce(phone, '') = ''
-                and coalesce(current_company, '') = '' and coalesce(location, '') = ''
-                and owner_recruiter_id is not distinct from $2 and id <> all($3::text[])
-              limit 1`, [name, req.session.role === 'recruiter' ? req.session.profileId : null,
-                imported.map((x) => x.id).filter(Boolean)])).rows[0] : undefined);
+          const existing = findExisting(email, phone, name, company, place);
 
           const skills = splitList(at(row, 'skills'));
           // "5 Year(s) 6 Month(s)" is 5.5, not 56.
@@ -727,6 +731,8 @@ export default function spreadsheetRoutes() {
               vals.push(existing.id);
               await c.query(`update candidates set ${sets.join(', ')}, updated_at = now()
                               where id = $${vals.length}`, vals);
+              /* a gap this row filled is found by the rows after it */
+              know({ ...existing, email: existing.email || email || null, phone: existing.phone || phone || null });
               /* WHICH GAPS. The merge only ever fills empty columns, so
                  the interesting question afterwards is which ones it
                  filled - and months later, on whose authority. */
@@ -807,6 +813,9 @@ export default function spreadsheetRoutes() {
              req.session.role === 'recruiter' ? req.session.profileId : null,
              sourceRaw || 'Bulk Import',
              sourceRaw || null]);
+          madeNow.add(id);
+          know({ id, name, email: fields.email, phone: fields.phone, current_company: fields.current_company,
+            location: fields.location, owner_recruiter_id: me });
           imported.push({ line, id, name, email: fields.email, phone: fields.phone });
           if (interest === 'interested') { interestedRows++; interestedIds.add(id); interestById.set(id, 'interested'); }
           else if (interest === 'not') { notInterestedRows++; interestById.set(id, 'not_interested'); }

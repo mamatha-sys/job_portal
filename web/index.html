@@ -29830,7 +29830,7 @@ table.data td .tl-af b{white-space:normal}
           [['','Any'],['Immediate','Immediate'],['15 Days or less','15 days or less'],
            ['1 Month','1 month'],['2 Months','2 months'],['3 Months','3 months'],
            ['Serving Notice Period','Serving notice']]))
-      + fld('poolDept','Department','', sel('poolDept', s.poolDept||'', [['','Any'],['Education','Education'],['Medical','Medical'],['Manufacturing','Manufacturing']]))
+      + (tlDeptChoice() ? fld('poolDept','Department','', sel('poolDept', s.poolDept||'', [['','Any'],['Education','Education'],['Medical','Medical'],['Manufacturing','Manufacturing']])) : '')
       + fld('status','Status','', sel('status', s.status,
           [['','Any'],['sourced','Sourced'],['ai_contacted','AI Contacted'],
            ['interested','Interested'],['not_interested','Not Interested'],
@@ -30628,8 +30628,11 @@ table.data td .tl-af b{white-space:normal}
     }
     return !!window.__tlBde;
   };
+  /* departments are a choice for a BDE and the Admin only (founder 2026-12-23) */
+  window.tlDeptChoice = function(){ var s = window.STATE && STATE.session; return !!(s && (s.role === 'admin' || tlBde())); };
   window.iwDept = function(v){ var w = iw(); w.poolDept = v; w.error = ''; iwPaint(); };
   function iwDeptPicker(w){
+    if(!tlDeptChoice()) return '';
     var bde = tlBde();
     return '<div style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
       + '<div style="font-size:12.5px;font-weight:700">Department of this list '+(bde?'<span style="font-weight:800;color:#b42318">* required</span>':'(optional)')+'</div>'

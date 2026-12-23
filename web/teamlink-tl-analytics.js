@@ -88,7 +88,7 @@
     };
     var o = data.options;
     return '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:14px">'
-      + date('from', 'From') + date('to', 'To') + pick('recruiter', 'Recruiter', o.recruiters) + pick('department', 'Department', o.departments)
+      + date('from', 'From') + date('to', 'To') + pick('recruiter', 'Recruiter', o.recruiters) + (data.scope === 'department' ? '' : pick('department', 'Department', o.departments))
       + pick('source', 'Source', o.sources) + pick('category', 'Job category', o.categories)
       + '<button class="btn btn-ghost btn-sm" data-do="clear">Clear filters</button></div>';
   }
@@ -191,7 +191,7 @@
       + panel('Report ' + btn('day', 'Daily') + btn('week', 'Weekly') + btn('month', 'Monthly'), table(['Period'].concat(COLS.map(function (c) { return c[1]; })), periods()))
       + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">'
       + panel('Candidates by source', table(['Source', 'Candidates'], data.sources.map(function (x) { return [x.name, x.n]; })))
-      + panel('Candidates by department', table(['Department', 'Candidates'], data.departments.map(function (x) { return [x.name, x.n]; })))
+      + (dept ? '' : panel('Candidates by department', table(['Department', 'Candidates'], data.departments.map(function (x) { return [x.name, x.n]; }))))
       + panel('By job category', table(['Job department', 'Candidates', 'Applications'], data.categories.map(function (x) { return [x.name, x.candidates, x.applications]; })))
       + '</div><div id="tlDashRecent"></div>';
     wire(h);

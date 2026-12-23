@@ -38,4 +38,18 @@ test('a file with no phone or email column mapped is still refused', async () =>
   assert.equal((await q(`select count(*)::int as n from candidates where name = 'Somebody Else'`))[0].n, 0, JSON.stringify(r.body));
 });
 
+test('matching is as before, and a big file is quick', async () => {
+  const merge = await client.post('/api/candidates/import', { text: 'Name,Phone,Email,Location\nSita Again,+91 98480 12399,,\nTwice Row,9848099999,,\nTwice Row,9848099999,t@tl-sink.local,\nRavi Withcity,9848088888,,Guntur\n' });
+  assert.ok(merge.status < 300, JSON.stringify(merge.body));
+  assert.equal((await q(`select count(*)::int as n from candidates`))[0].n, 5);
+  assert.equal((await q(`select phone from candidates where name = 'Ravi Withcity'`))[0].phone, '9848088888');
+  await q(`insert into candidates (id, name, phone) select 'bulk'||g, 'Bulk '||g, (7000000000 + g)::text from generate_series(1, 20000) g`);
+  const lines = Array.from({ length: 1000 }, (_, k) => `Big ${k},${8000000000 + k},`).join('\n');
+  const t0 = Date.now();
+  const big = await client.post('/api/candidates/import', { text: 'Name,Phone,Email\n' + lines, preview: true });
+  console.log('preview of 1000 rows over 20000 candidates ms', Date.now() - t0);
+  assert.ok(big.status < 300, JSON.stringify(big.body).slice(0, 300));
+  assert.ok(Date.now() - t0 < 20000);
+});
+
 test('shutdown', async () => { server.close(); setTimeout(() => process.exit(), 500); });

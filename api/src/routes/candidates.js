@@ -84,7 +84,7 @@ export default function candidateRoutes() {
       if (!where.length) return [];
       if (req.session.role === 'recruiter') {
         params.push(req.session.profileId);
-        where.push(`((select not bde_is_limited($${params.length})) or candidates.id in (select bde_visible_ids($${params.length})))`);
+        where.push(`((select not pool_is_limited($${params.length})) or candidates.id in (select pool_visible_ids($${params.length})))`);
       }
       const cols = parts.map((sql, i) => `, ${sql} as s${i}`).join('');
       const rows = (await c.query(`select id${cols} from candidates where ${where.join(' and ')}`, params)).rows;
@@ -584,7 +584,7 @@ export default function candidateRoutes() {
         }
         if (req.session.role === 'recruiter') {
           params.push(req.session.profileId);
-          push(`((select not bde_is_limited($${params.length})) or candidates.id in (select bde_visible_ids($${params.length})))`);
+          push(`((select not pool_is_limited($${params.length})) or candidates.id in (select pool_visible_ids($${params.length})))`);
         }
         const clause = where.length ? `where ${where.join(' and ')}` : '';
 
@@ -781,7 +781,7 @@ export default function candidateRoutes() {
       if (!rows.length) return null;
       /* 0173: a BDE opens only their team's candidates */
       if (req.session.role === 'recruiter' && !(await c.query(
-        'select (not bde_is_limited($1)) or $2 in (select bde_visible_ids($1)) as ok', [req.session.profileId, req.params.id])).rows[0].ok) return null;
+        'select (not pool_is_limited($1)) or $2 in (select pool_visible_ids($1)) as ok', [req.session.profileId, req.params.id])).rows[0].ok) return null;
       const apps = await c.query(`select * from applications where candidate_id=$1`, [req.params.id]);
       /* The repeatable sections of the manual entry form (migration
          0057). Write-only data is lost data: what a recruiter typed into
