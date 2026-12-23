@@ -181,7 +181,7 @@ export function emailLayout(opts = {}) {
             Sent by ${esc(company)}.
           </p>
           <p style="margin:0;font-family:${FONT};font-size:11.5px;color:#93a1b5">
-            This message was sent because you applied for a role through ${esc(company)}.
+            ${opts.footerReason ? esc(opts.footerReason) : `This message was sent because you applied for a role through ${esc(company)}.`}
             Reply to this email if you would rather not hear from us.
           </p>
         </div>

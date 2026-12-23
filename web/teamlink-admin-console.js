@@ -38,7 +38,7 @@
   var GROUPS = [
     { key: 'users', label: 'Users', icon: '👥', tabs: [['users', 'Users']] },
     { key: 'recruiters', label: 'Recruiters & Teams', icon: '🧑‍💼', tabs: [['recruiters', 'Recruiters'], ['teams', 'Teams']] },
-    { key: 'jobs', label: 'Jobs', icon: '💼', tabs: [['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interviews'], ['quick-filters', 'Quick Filters']] },
+    { key: 'jobs', label: 'Jobs', icon: '💼', tabs: [['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interviews'], ['quick-filters', 'Quick Filters'], ['job-match', 'Job Match Emails']] },
     { key: 'reports', label: 'Reports & Audit Log', icon: '📊', tabs: [['reports', 'Reports'], ['analytics', 'Analytics'], ['audit-log', 'Audit Log']] },
     { key: 'availability', label: 'Availability', icon: '🟢', tabs: [['availability', 'Availability']] },
     { key: 'job-sources', label: 'Job Sources', icon: '🌐', tabs: [['job-sources', 'Job Sources']] },
@@ -450,9 +450,91 @@
     document.head.appendChild(s);
   }
 
+  /* ------------------------------------------------------------------ *
+   * Jobs -> Job Match Emails (0174): the switch, the limits, a preview that
+   * sends nothing, and what was sent or failed
+   * ------------------------------------------------------------------ */
+  var JM = { settings: null, history: [], waiting: 0, preview: null, loading: false, busy: false, msg: '', bad: false };
+  var JM_FIELDS = [['minScore', 'Minimum AI Match (%)', 1, 100], ['maxJobsPerEmail', 'Jobs per email', 1, 20],
+    ['perCandidateDays', 'Days between emails to one candidate', 0, 365], ['dailyCap', 'Emails per day, at most', 0, 5000]];
+  function jmOn() { return /^#\/admin\/job-match\b/.test(location.hash || ''); }
+  function jmWhen(iso) { var d = new Date(iso || ''); return isNaN(d) ? '-' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function jmJobs(list) { return (list || []).map(function (j) { return h(j.title) + ' (' + h(j.score) + '%)'; }).join('<br>'); }
+  function jmFail(e) { JM.loading = false; JM.busy = false; JM.bad = true; JM.msg = (e && e.message) || 'That did not work. Please try again.'; jmPaint(); }
+  function jmLoad() {
+    if (!api() || JM.loading) return;
+    JM.loading = true;
+    Promise.all([api().get('/candidate-match/settings'), api().get('/candidate-match/history')]).then(function (r) {
+      JM.loading = false; JM.settings = r[0].settings; JM.history = r[1].history; JM.waiting = r[1].waiting; jmPaint();
+    }, jmFail);
+  }
+  function jmTable(head, rows, empty) {
+    if (!rows.length) return '<p class="tlac-note">' + h(empty) + '</p>';
+    return '<div style="overflow-x:auto"><table class="tlac-pubs"><thead><tr>' + head.map(function (x) { return '<th>' + h(x) + '</th>'; }).join('')
+      + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  function jmHtml() {
+    var s = JM.settings;
+    var msg = JM.msg ? '<div class="tlac-msg ' + (JM.bad ? 'bad' : 'ok') + '">' + h(JM.msg) + '</div>' : '';
+    if (!s) return msg || '<p class="tlac-note">Loading...</p>';
+    var p = JM.preview;
+    return msg
+      + '<p class="tlac-note">A new candidate, or one whose resume or skills change, is matched about an hour later and sent one email with only the jobs that pass. No match, no email. While this is off, nothing is sent and nothing is saved up for later.</p>'
+      + '<div class="tlac-f"><label><input type="checkbox" id="tljm_enabled"' + (s.enabled ? ' checked' : '') + '> Send job match emails</label></div>'
+      + '<div class="tlac-f"><label><input type="checkbox" id="tljm_includeImported"' + (s.includeImported ? ' checked' : '') + '> Also email imported candidates who have no login</label></div>'
+      + '<div class="tlac-grid">' + JM_FIELDS.map(function (f) {
+        return '<div class="tlac-f"><label for="tljm_' + f[0] + '">' + h(f[1]) + '</label><input type="number" id="tljm_' + f[0] + '" min="' + f[2] + '" max="' + f[3] + '" value="' + h(s[f[0]]) + '"></div>';
+      }).join('') + '</div>'
+      + '<div class="tlac-acts"><button type="button" class="btn btn-primary" onclick="tljmSave()"' + (JM.busy ? ' disabled' : '') + '>Save</button>'
+      + '<button type="button" class="btn btn-ghost" onclick="tljmPreview()"' + (JM.busy ? ' disabled' : '') + '>Preview (sends nothing)</button></div>'
+      + (p ? '<h3 class="tlac-h">Preview</h3><p class="tlac-note">' + h(p.considered) + ' candidates checked, ' + h(p.rows.length) + ' with a match, '
+        + h(p.noMatch) + ' with none. ' + h(p.openJobs) + ' open jobs. ' + h(p.remainingToday) + ' emails left today. Uses the saved settings. Only candidates marked Queued are waiting to be emailed.</p>'
+        + jmTable(['Candidate', 'Jobs', 'Status'], p.rows.map(function (r) {
+          return '<tr><td>' + h(r.name) + '<br>' + h(r.email) + '</td><td>' + jmJobs(r.jobs) + '</td><td>'
+            + (r.queued ? 'Queued' : 'Not queued') + (r.waitingUntil ? '<br>Not before ' + h(jmWhen(r.waitingUntil)) : '') + '</td></tr>';
+        }), 'Nobody would get an email.') : '')
+      + '<h3 class="tlac-h">History</h3><p class="tlac-note">' + h(JM.waiting) + ' waiting to be matched. "Sent" means the mail service accepted it, not that it reached the inbox.</p>'
+      + jmTable(['When', 'Candidate', 'Jobs', 'Result'], JM.history.map(function (r) {
+        return '<tr><td>' + h(jmWhen(r.createdAt)) + '</td><td>' + h(r.name) + '<br>' + h(r.email) + '</td><td>' + jmJobs(r.jobs) + '</td><td><span class="tlac-ps '
+          + (r.status === 'failed' ? 'failed' : r.status === 'sent' ? 'posted' : '') + '">' + h(r.status) + '</span>' + (r.error ? '<br>' + h(r.error) : '') + '</td></tr>';
+      }), 'No emails yet.');
+  }
+  function jmPaint() { var el = $('tljm'); if (el) el.innerHTML = jmHtml(); }
+  window.tljmSave = function () {
+    var body = { enabled: $('tljm_enabled').checked, includeImported: $('tljm_includeImported').checked };
+    JM_FIELDS.forEach(function (f) { body[f[0]] = Number($('tljm_' + f[0]).value); });
+    JM.settings = body; JM.busy = true; JM.msg = ''; jmPaint();
+    api().put('/candidate-match/settings', body).then(function (r) {
+      JM.busy = false; JM.bad = false; JM.msg = 'Saved.'; JM.settings = r.settings; JM.preview = null; jmPaint();
+    }, jmFail);
+  };
+  window.tljmPreview = function () {
+    JM.busy = true; JM.msg = ''; jmPaint();
+    api().post('/candidate-match/preview', { limit: 25 }).then(function (r) { JM.busy = false; JM.preview = r; jmPaint(); }, jmFail);
+  };
+  function installJobMatch() {
+    if (typeof window.pageAdminDash !== 'function' || window.pageAdminDash.__tljm) return;
+    try {
+      var nav = (typeof NAV_CONFIG !== 'undefined' && NAV_CONFIG.admin) || null;
+      if (nav && !nav.some(function (n) { return n[0] === 'job-match'; })) nav.push(['job-match', 'Job Match Emails', '✉️']);
+    } catch (e) { /* reachable by URL */ }
+    var prev = window.pageAdminDash;
+    var next = function (section) {
+      if (section !== 'job-match') return prev.apply(this, arguments);
+      /* a redraw of the page must not ask the server again each time */
+      if (!JM.settings) setTimeout(jmLoad, 0);
+      return window.dashShell('admin', 'job-match', 'Job Match Emails', 'Admin · Jobs', '<div id="tljm">' + jmHtml() + '</div>');
+    };
+    next.__tljm = true;
+    window.pageAdminDash = next;
+  }
+  /* each visit starts from what the server has now */
+  window.addEventListener('hashchange', function () { if (!jmOn()) { JM.settings = null; JM.preview = null; JM.msg = ''; } });
+
   function install() {
     css();
     wrapShell();
+    installJobMatch();
     var prevRender = window.render;
     if (typeof prevRender === 'function' && !prevRender.__tlac) {
       var r = function () {

@@ -9,6 +9,7 @@
  *   saved_search    it matched one of their searches    (saved-search-alerts.js, 0086)
  *   urgent_hiring   it is urgent and they match it      (portal/alerts.js, 0095)
  *   saved_job       it is like a job they saved         (saved-job-alerts.js, 0110)
+ *   candidate_match a new or changed profile matched it (candidate-match.js, 0174)
  *
  * Each had its own "never twice" guard, but only for itself, so one job
  * could arrive three times. candidate_new_job_notices (0110) is the guard
@@ -26,7 +27,7 @@ import { withUser } from '../db.js';
 
 const ENGINE = { userId: '', role: 'admin', profileId: null };
 
-export const NOTICE_SOURCES = ['profile_match', 'saved_search', 'urgent_hiring', 'saved_job'];
+export const NOTICE_SOURCES = ['profile_match', 'saved_search', 'urgent_hiring', 'saved_job', 'candidate_match'];
 
 /**
  * True when the caller may send: nobody had told this candidate about

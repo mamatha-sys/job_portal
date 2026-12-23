@@ -133,6 +133,7 @@ export async function runJobAlerts(jobId, opts = {}) {
 
     if (!notify) continue;
     if (data.appliedAlready.has(cand.id)) { out.skipped++; continue; }
+    if (cand.doNotContact) { out.skipped++; continue; }   // asked not to be contacted: no channel
     if (data.notifiedAlready.has(cand.id)) { out.skipped++; continue; }
     if (sent >= MAX_ALERTS) { out.skipped++; continue; }
     /* One "new job for you" message per candidate per job, across every
@@ -180,6 +181,9 @@ async function sendAlert({ matchId, job, cand, match }) {
 
     if (!to) {
       result = { status: 'skipped_no_address', provider: channel };
+    } else if (channel === 'email' && cand.emailOptIn === false) {
+      // 'skipped_no_address' is the only "did not try" job_match_deliveries (0017) accepts
+      result = { status: 'skipped_no_address', provider: 'email', error: 'opted out of email' };
     } else if (channel === 'whatsapp' && cand.whatsappOptIn === false) {
       // Opt-in is a promise, not a preference to be overridden by a
       // marketing feature.

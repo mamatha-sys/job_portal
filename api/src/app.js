@@ -101,6 +101,9 @@ import atsRecordRoutes from './routes/ats-record.js';
 import recruiterActivityRoutes from './routes/recruiter-activity.js';
 import portalStatsRoutes from './routes/portal-stats.js';
 import { startSavedJobAlerts } from './notify/saved-job-alerts.js';
+/* 0174: automatic candidate-to-job match emails. */
+import candidateMatchRoutes, { candidateMatchPublicRoutes } from './routes/candidate-match.js';
+import { startCandidateMatch } from './notify/candidate-match.js';
 import jobPublishingRoutes, { publishingJobHooks, publishingPublicRoutes } from './routes/job-publishing.js';
 import integrationChannelRoutes from './routes/integration-channels.js';
 import { loadChannelOverlay } from './notify/channel-config.js';
@@ -188,6 +191,8 @@ function startBackgroundWork(logger) {
     /* Saved-job alerts (0110): jobs the publish hook missed, and the
        evening digest of the ones over the daily cap. Idempotent. */
     backgroundStops.push(startSavedJobAlerts());
+    /* 0174: new or changed candidates matched an hour later. Off until an Admin switches it on. */
+    backgroundStops.push(startCandidateMatch());
     /* Save & Post (0112): queued, retried and newly-connected publications,
        feed confirmations, and jobs closed or edited since they went out. */
     backgroundStops.push(startPublishingSweep());
@@ -375,6 +380,9 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
     next();
   });
 
+  /* 0174: the job-match email's unsubscribe link. Ahead of the session and CSRF: a mail app's one-click POST has
+     neither, and a signed-in reader's plain form must not be refused. The signed token is the authority. */
+  app.use('/api', candidateMatchPublicRoutes());
   app.use(attachSession());
   /* HRMS single sign-on: a session opened from HRMS shares HRMS's
      inactivity timeout and logout (api/src/sso/hrms.js). */
@@ -440,6 +448,7 @@ export function createApp({ serveStatic = null, logger = console } = {}) {
   app.use('/api', exportRoutes());
   app.use('/api', savedSearchRoutes());
   app.use('/api', savedJobAlertRoutes());
+  app.use('/api', candidateMatchRoutes());
   app.use('/api', pushRoutes());
   app.use('/api', careerAssistantRoutes());
   /* Before candidateRoutes: /candidates/search-appearances is a literal

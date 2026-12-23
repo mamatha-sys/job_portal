@@ -314,7 +314,7 @@ export const emailProvider = {
     || emailjsReady().ready
     || (config.emailFrom && config.emailApiKey)),
 
-  async send({ to, subject, html, text, vars, templateId }) {
+  async send({ to, subject, html, text, vars, templateId, headers }) {
     await refreshHostIntegrations(); // TeamLink Administration > Integrations, when it supplies this channel (at most once a minute)
     if (!this.configured()) {
       const ejs = emailjsReady();
@@ -347,6 +347,7 @@ export const emailProvider = {
         const logo = withLogo(html, { attach: true });
         const info = await t.sendMail({
           from: fromHeader(), to, subject, html: logo.html, text, attachments: logo.attachments,
+          ...(headers ? { headers } : {}), // e.g. List-Unsubscribe; EmailJS cannot carry them
         });
         // `accepted` is the server's own list. An empty one means the
         // message was handed over but not accepted for this recipient,
@@ -367,7 +368,7 @@ export const emailProvider = {
       // the same shape without a code change.
       const res = await postJson(config.emailApiUrl, {
         headers: { authorization: `Bearer ${config.emailApiKey}` },
-        body: { from: fromHeader(), to: [to], subject, html: withLogo(html, { attach: false }).html, text },
+        body: { from: fromHeader(), to: [to], subject, html: withLogo(html, { attach: false }).html, text, ...(headers ? { headers } : {}) },
       });
       if (!res.ok) {
         return { status: 'failed', provider: 'email',
