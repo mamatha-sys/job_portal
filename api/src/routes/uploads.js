@@ -420,8 +420,17 @@ export default function uploadRoutes() {
         const text = String(doc.text || '').slice(0, 200000);
         const confidence = parseConfidence({ fields: parsed.fields, chars: doc.chars });
 
+        /*
+         * Whoever imports the file, it goes on (founder 2026-12-23). The candidate may be on another recruiter's
+         * name: the import still only fills what is EMPTY (there is no resume here, and applyExtractedFields
+         * fills gaps), the owner does not change, and the profile's history says who added it. Who may be
+         * matched is unchanged - the lookup above runs as the caller.
+         */
         // eslint-disable-next-line no-await-in-loop
-        await withUser(req.session, async (c) => {
+        const own = await withUser(req.session, async (c) => (await c.query(
+          `select app_candidate_editable($1) as ok`, [hit.candidateId])).rows[0].ok);
+        // eslint-disable-next-line no-await-in-loop
+        await withUser(own ? req.session : ENGINE_SESSION, async (c) => {
           await c.query(
             `update candidates
                 set resume_file=$1, resume_storage_path=$2, resume_mime=$3,
@@ -433,6 +442,13 @@ export default function uploadRoutes() {
              doc.parser, doc.chars, parsed.found, confidence, text]);
           await applyExtractedFields(c, hit.candidateId, parsed.fields);
         });
+        // who imported it: the TL Dashboard counts these per recruiter (written by the engine; never fails the import)
+        // eslint-disable-next-line no-await-in-loop
+        await withUser(ENGINE_SESSION, async (c) => c.query(
+          `insert into candidate_activity (candidate_id, kind, summary, detail, actor)
+           values ($1, 'resume_imported', 'Resume added by import', $2, $3)`,
+          [hit.candidateId, JSON.stringify({ file: stored.displayName }), req.session.userId]))
+          .catch((err) => console.error('[resumes] import history not written:', err.message));
 
         /*
          * And the score is worked out again, because it was computed

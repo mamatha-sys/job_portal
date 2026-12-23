@@ -134,7 +134,7 @@
 
   var COLS = [['candidates', 'New candidates'], ['shine', 'Shine'], ['naukri', 'Naukri'], ['registered', 'Registered'], ['chatbot', 'Chatbot'],
     ['omniReg', 'Form registrations'], ['interviews', 'Interviews'], ['joined', 'Joined']];
-  var TEAM = [['name', 'Recruiter'], ['position', 'Position'], ['department', 'Department'], ['candidates', 'Candidates'], ['new7', 'New (7 days)'], ['files', 'Files imported'], ['rows', 'Rows imported'], ['shine', 'Shine'],
+  var TEAM = [['name', 'Recruiter'], ['position', 'Position'], ['department', 'Department'], ['candidates', 'Candidates'], ['new7', 'New (7 days)'], ['files', 'Files imported'], ['rows', 'Rows imported'], ['resumes', 'Resumes imported'], ['shine', 'Shine'],
     ['naukri', 'Naukri'], ['applications', 'Applications'], ['interviews', 'Interviews'], ['completed', 'Completed'], ['noShow', 'No show'], ['selected', 'Selected'], ['joined', 'Joined']];
 
   /* the server counts by India day; a week is Monday to Sunday */

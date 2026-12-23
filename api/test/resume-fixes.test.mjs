@@ -139,6 +139,25 @@ test('bulk resume import does not replace a resume already on file', async () =>
   assert.deepEqual((await q(`select resume_file, resume_storage_path from candidates`)).rows[0], before);
 });
 
+test('a recruiter attaches a resume to a colleague\'s candidate who has none; the owner stays', async () => {
+  await q(`insert into recruiters (id, name, email) values ('r_colleague', 'Colleague Recruiter', 'colleague.rec@tl-sink.local') on conflict do nothing`);
+  const other = { id: 'r_colleague' };
+  await q(`insert into candidates (id, name, email, owner_recruiter_id)
+           values ('c_colleague', 'Colleague Person', 'colleague.person@example.com', $1)`, [other.id]);
+  const client = makeClient(BASE);
+  await client.get('/api/health');
+  await client.post('/api/auth/login', { email: 'rec@tl-sink.local', password: 'Test12345pw', role: 'recruiter' });
+  const form = new FormData();
+  form.append('resumes', new Blob(['Colleague Person\ncolleague.person@example.com\n9848012345\nSkills: React, Node\n']), 'colleague.txt');
+  const res = await client.post('/api/candidates/resumes/match', form);
+  assert.equal(res.status, 201);
+  assert.equal(res.body.matched, 1, JSON.stringify(res.body.detail));
+  const [c] = (await q(`select resume_file, owner_recruiter_id from candidates where id = 'c_colleague'`)).rows;
+  assert.equal(c.owner_recruiter_id, other.id);
+  assert.ok(c.resume_file);
+  assert.equal((await q(`select 1 from candidate_activity where candidate_id = 'c_colleague' and kind = 'resume_imported'`)).rows.length, 1);
+});
+
 test('shutdown', async () => {
   if (server) await new Promise((r) => server.close(r));
   const { closePool } = await import('../src/db.js'); await closePool();

@@ -5012,7 +5012,7 @@
       var html = '<div class="req-note" style="background:var(--ok-100);color:var(--ok-600)">'
         + r.matched + ' of ' + r.files + ' attached'
         + (r.unmatched ? ', ' + r.unmatched + ' not matched' : '')
-        + (r.refused ? ', ' + r.refused + ' could not be read' : '') + '</div>';
+        + (r.refused ? ', ' + r.refused + ' not attached' : '') + '</div>';
 
       html += (d.matched || []).map(function (m) {
         return '<div style="font-size:12.5px;margin-top:6px">'
