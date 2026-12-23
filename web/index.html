@@ -30231,7 +30231,7 @@ table.data td .tl-af b{white-space:normal}
       + iwJobPicker(w, true)
       + '<div class="iw-bar"><button class="btn btn-ghost" onclick="fcrCloseModal()">Cancel</button>'
       + '<div class="sp"><button class="btn btn-primary" id="iwContinue" onclick="iwRead()"'
-      +   (w.file && w.jobId ? '' : ' disabled')+'>Continue</button></div></div>';
+      +   (w.file ? '' : ' disabled')+'>Continue</button></div></div>';   /* no job role in the import: only a file is needed (a BDE's department is asked by iwRead) */
   }
 
   window.iwTemplate = function(){
@@ -30579,7 +30579,7 @@ table.data td .tl-af b{white-space:normal}
     w.jobText = String(text||'');
     w.jobHi = w.jobText.trim() ? 0 : -1;
     var box = document.getElementById('iwJobSug'); if(box) box.innerHTML = iwJobSuggest(w);
-    var btn = document.getElementById('iwContinue'); if(btn) btn.disabled = !(w.file && w.jobId);
+    var btn = document.getElementById('iwContinue'); if(btn) btn.disabled = !w.file;
   };
   /* the keyboard: Up / Down move through the matching roles, Enter chooses (or removes) the highlighted one, Esc clears the search,
      Backspace in an empty box removes the last chosen role */
