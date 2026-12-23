@@ -1,5 +1,5 @@
 /**
- * Automatic candidate-to-job match emails (0174).
+ * Automatic candidate-to-job match emails (0177).
  *
  *   GET/PUT /api/candidate-match/settings      Admin: the switch and the limits
  *   GET     /api/candidate-match/history       Admin: what was sent or failed

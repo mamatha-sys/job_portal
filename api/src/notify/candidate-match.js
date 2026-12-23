@@ -1,5 +1,5 @@
 /**
- * Automatic candidate-to-job match emails (0174).
+ * Automatic candidate-to-job match emails (0177).
  *
  * A trigger queues a candidate when they are added or their resume or
  * skills change. About an hour later this worker fills the blank profile

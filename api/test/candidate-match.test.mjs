@@ -1,5 +1,5 @@
 /**
- * Automatic candidate-to-job match emails (0174), against a real Postgres with RLS on.
+ * Automatic candidate-to-job match emails (0177), against a real Postgres with RLS on.
  *
  * Nothing leaves the machine: the worker is given a stand-in sender, and the
  * two tests that go through the real provider point it at a local mock.
