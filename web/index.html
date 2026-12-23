@@ -5401,6 +5401,7 @@ function pageRecruiterDash(section, params){
       + '\nSome applications appear in more than one task.';
 
     content = `
+    <div id="tlDashSlot"></div>
     ${typeof tlTeamPanel==='function'?tlTeamPanel(DATA.recruiterById(STATE.session.id)||{id:''}):''}
     <div class="stat-row stat-row-5">
       ${statTile('Applications needing action', k.applicationsNeedingAction, '', '',

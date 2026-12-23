@@ -20,7 +20,11 @@
       TL.api.get('/teamlink/analytics?check=1').then(function (r) { allowed[key] = !!(r && r.allowed); place(); }, function () {});
       return;
     }
-    if (!allowed[key] || document.getElementById('tlDashLink')) return;
+    if (!allowed[key]) return;
+    /* a recruiter lead reads it inside AI Copilot (founder 2026-12-23: not as a separate page); only the Admin, who has no
+       Copilot, keeps a link */
+    if (s.role === 'recruiter') { inline(); return; }
+    if (document.getElementById('tlDashLink')) return;
     var links = [].slice.call(document.querySelectorAll('a,button,[onclick]'));
     var after = links.filter(function (el) { return /^\W*Reports\s*$/.test(el.textContent || '') && el.offsetParent; })[0];
     if (!after || !after.parentNode) return;
@@ -32,6 +36,16 @@
     a.innerHTML = '<span>📈</span> <span>TL Dashboard</span>';
     a.addEventListener('click', open);
     after.parentNode.insertBefore(a, after.nextSibling);
+  }
+
+  function inline() {
+    var slot = document.getElementById('tlDashSlot');
+    if (!slot || slot.firstChild) return;
+    var h = document.createElement('div');
+    h.id = 'tlDash';
+    h.style.cssText = 'margin-bottom:18px';
+    slot.appendChild(h);
+    if (data) { paint(); wire(h); } else load(false);
   }
 
   function close() { var h = document.getElementById('tlDash'); if (h) h.remove(); if (location.hash === '#tl-dashboard') history.back(); }
@@ -82,7 +96,8 @@
   function head(note) {
     return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><h2 style="margin:0">TL Dashboard</h2>'
       + '<span data-note style="font-size:12.5px;color:var(--text-soft)">' + E(note) + '</span><span style="flex:1"></span>'
-      + '<button class="btn btn-ghost btn-sm" data-do="refresh">Refresh</button><button class="btn btn-ghost btn-sm" data-do="close">✕ Close</button></div>';
+      + '<button class="btn btn-ghost btn-sm" data-do="refresh">Refresh</button>'
+      + (document.getElementById('tlDashSlot') ? '' : '<button class="btn btn-ghost btn-sm" data-do="close">✕ Close</button>') + '</div>';
   }
 
   function wire(h) {
@@ -119,7 +134,7 @@
 
   var COLS = [['candidates', 'New candidates'], ['shine', 'Shine'], ['naukri', 'Naukri'], ['registered', 'Registered'], ['chatbot', 'Chatbot'],
     ['omniReg', 'Form registrations'], ['interviews', 'Interviews'], ['joined', 'Joined']];
-  var TEAM = [['name', 'Recruiter'], ['position', 'Position'], ['department', 'Department'], ['candidates', 'Candidates'], ['new7', 'New (7 days)'], ['shine', 'Shine'],
+  var TEAM = [['name', 'Recruiter'], ['position', 'Position'], ['department', 'Department'], ['candidates', 'Candidates'], ['new7', 'New (7 days)'], ['files', 'Files imported'], ['rows', 'Rows imported'], ['shine', 'Shine'],
     ['naukri', 'Naukri'], ['applications', 'Applications'], ['interviews', 'Interviews'], ['completed', 'Completed'], ['noShow', 'No show'], ['selected', 'Selected'], ['joined', 'Joined']];
 
   /* the server counts by India day; a week is Monday to Sunday */
@@ -196,7 +211,8 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
 
-  window.tlDashboard = open;
+  /* a lead: the direct address goes to AI Copilot, where the figures are */
+  window.tlDashboard = function () { var s = sess(); if (s && s.role === 'recruiter') { window.location.hash = '#/recruiter/copilot'; return; } open(); };
   window.addEventListener('hashchange', function () { if (location.hash === '#tl-dashboard') open(); else { var h = document.getElementById('tlDash'); if (h) h.remove(); } });
   setInterval(place, 1000);
 })();
