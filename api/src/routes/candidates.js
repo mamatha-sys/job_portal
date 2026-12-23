@@ -9,7 +9,7 @@
  * The filter names match the controls already on the Find Candidates
  * screen, so the existing form can post straight here.
  */
-import { parseKeywords, keywordSql, resumeSnippet } from '../search/keyword.js';
+import { parseKeywords, keywordSql, resumeSnippet, explainMatch } from '../search/keyword.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { withUser } from '../db.js';
@@ -61,6 +61,41 @@ export default function candidateRoutes() {
    * profile outside their own pipeline even if this handler were wrong.
    */
   /** GET /api/candidates/colleges?q= - college / university names on candidates' education rows (most common first): the filter's suggestions. */
+  /*
+   * Find Candidates' keyword boxes. The screen filters the rows it already has, and it does not have resume texts, so the
+   * words are matched here (resume, education, applied job, mobile number) and it is given the ids, a score and why.
+   */
+  r.get('/candidates/find-match', requireAuth(), requireRole('recruiter', 'admin'), wrap(async (req, res) => {
+    const text = String(req.query.q || '').trim().slice(0, 200);
+    if (!text) return res.json({ matches: [] });
+    const out = await withUser(req.session, async (c) => {
+      const params = [], where = [];
+      let parsed = { groups: [], exclude: [] }, parts = [];
+      const digits = text.replace(/\D/g, '');
+      if (digits.length >= 6 && /^[\d\s()+.-]+$/.test(text)) {
+        params.push(`%${digits.slice(-10)}%`);
+        where.push(`(regexp_replace(coalesce(phone, ''), '\\D', '', 'g') like $1 or regexp_replace(coalesce(alt_phone, ''), '\\D', '', 'g') like $1)`);
+      } else {
+        parsed = parseKeywords(text);
+        const kw = keywordSql(parsed, params, { deep: true });
+        where.push(...kw.where);
+        parts = kw.parts;
+      }
+      if (!where.length) return [];
+      if (req.session.role === 'recruiter') {
+        params.push(req.session.profileId);
+        where.push(`((select not bde_is_limited($${params.length})) or candidates.id in (select bde_visible_ids($${params.length})))`);
+      }
+      const cols = parts.map((sql, i) => `, ${sql} as s${i}`).join('');
+      const rows = (await c.query(`select id${cols} from candidates where ${where.join(' and ')}`, params)).rows;
+      return rows.map((x) => {
+        if (!parsed.groups.length) return { id: x.id, pct: 100, why: ['mobile number'] };
+        return { id: x.id, ...explainMatch(parsed, parts.map((_, i) => x[`s${i}`])) };
+      });
+    });
+    res.json({ matches: out });
+  }));
+
   r.get('/candidates/colleges', requireAuth(), requireRole('recruiter', 'admin', 'client'), wrap(async (req, res) => {
     const term = String(req.query.q || '').trim().slice(0, 80).replace(/[\\%_]/g, '\\$&');
     const rows = await withUser(req.session, async (c) => (await c.query(

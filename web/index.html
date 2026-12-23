@@ -7667,7 +7667,7 @@ mark.fcr-hl{background:#fff3a3;color:inherit;border-radius:3px;padding:0 1px}
     if(by==='Experience — High to Low') list=[...list].sort((a,b)=>(expNum(b.exp)||0)-(expNum(a.exp)||0));
     else if(by==='Salary — High to Low') list=[...list].sort((a,b)=>(candSalary(b)||0)-(candSalary(a)||0));
     else if(by==='Recently Active') list=[...list].sort((a,b)=>(a.profileActiveDaysAgo||0)-(b.profileActiveDaysAgo||0));
-    else list=[...list].sort((a,b)=>(b.matchScore||0)-(a.matchScore||0)||String(a.name).localeCompare(b.name));
+    else list=[...list].sort((a,b)=>(b.searchScore||0)-(a.searchScore||0)||(b.matchScore||0)-(a.matchScore||0)||String(a.name).localeCompare(b.name));
     return list;
   }
   function facetCounts(getter,options){
@@ -7880,6 +7880,7 @@ mark.fcr-hl{background:#fff3a3;color:inherit;border-radius:3px;padding:0 1px}
     return `<div class="fcr-card ${checked?'checked':''}">
       <label class="fcr-card-check"><input type="checkbox" ${checked?'checked':''} onchange="fcrToggleSelect('${c.id}',this.checked)"></label>
       <div class="fcr-card-main">
+        ${c.searchWhy&&c.searchWhy.pct!=null?`<div class="desc" style="margin-bottom:4px" title="Full marks for a word in the job title or skills, less elsewhere. Average over the words searched."><strong>Match ${c.searchWhy.pct}%</strong> — ${c.searchWhy.why.map(esc).join(' · ')}</div>`:''}
         <div class="fcr-card-top">
           <button class="nm" onclick="fcrOpenProfile('${c.id}')">${esc(c.name)}</button>
           ${immediate?'<span class="fcr-pill blue">Immediate Joiner</span>':''}
@@ -31157,6 +31158,7 @@ table.data td .tl-af b{white-space:normal}
 <!-- Talent Pool: "Send to ATS" - candidates into a job's pipeline at Shortlisted. -->
 <script src="teamlink-send-to-ats.js"></script>
 <script src="teamlink-tl-analytics.js" defer></script>
+<script src="teamlink-find-search.js" defer></script>
 <!-- "Pushed to ATS": the badge on an application the rules (or Send to ATS) moved into the ATS. -->
 <script src="teamlink-ats-pushed.js"></script>
 <!-- Candidate Home: Action Required from server data, directly under Search Jobs. -->
